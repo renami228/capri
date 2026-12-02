@@ -121,6 +121,8 @@
     <option value="deepseek-flash" selected>deepseek-flash — быстрая</option>
     <option value="deepseek-v4-pro">deepseek-v4-pro — умнее</option>
   </select>
+  <label for="imgtoken">Ключ для картинок</label>
+  <input id="imgtoken" type="password" autocomplete="off" placeholder="sk_… (необязательно)">
   <div class="row">
     <button class="act primary" id="save">Сохранить</button>
     <button class="act" id="close">Закрыть</button>
@@ -139,6 +141,8 @@ const store = {
   set key(v){ localStorage.setItem("capri_key", v); },
   get model(){ return localStorage.getItem("capri_model") || "deepseek-flash"; },
   set model(v){ localStorage.setItem("capri_model", v); },
+  get imgtoken(){ return localStorage.getItem("capri_img_token") || ""; },
+  set imgtoken(v){ localStorage.setItem("capri_img_token", v); },
   get history(){ try { return JSON.parse(localStorage.getItem("capri_hist") || "[]"); } catch { return []; } },
   set history(v){ localStorage.setItem("capri_hist", JSON.stringify(v.slice(-12))); },
   get memory(){ try { return JSON.parse(localStorage.getItem("capri_mem") || "[]"); } catch { return []; } },
@@ -383,6 +387,7 @@ const dlg = $("settings");
 function openSettings(){
   $("key").value = store.key;
   $("model").value = ["deepseek-flash", "deepseek-v4-pro"].includes(store.model) ? store.model : "deepseek-flash";
+  $("imgtoken").value = store.imgtoken;
   if (dlg.showModal) dlg.showModal(); else dlg.setAttribute("open","");
 }
 $("openSettings").onclick = openSettings;
@@ -390,6 +395,7 @@ $("close").onclick = () => dlg.close();
 $("save").onclick = () => {
   store.key = $("key").value.trim();
   store.model = $("model").value;
+  store.imgtoken = $("imgtoken").value.trim();
   dlg.close();
   setStatus(store.key ? "в сети" : "нужен ключ");
   bubble("Настройки сохранены.", "sys");
