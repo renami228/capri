@@ -59,6 +59,8 @@
   .msg.me{align-self:flex-end;border-color:#1f3d55;background:#0e1b29}
   .msg.her{align-self:flex-start;border-color:#3a1a3f;box-shadow:0 0 14px rgba(255,34,96,.12)}
   .msg.sys{align-self:center;font-size:12px;color:var(--dim);border:none;background:transparent}
+  .msg img{display:block;max-width:100%;border-radius:10px;cursor:pointer}
+  .msg.pic{padding:6px}
   footer{padding:8px 12px 14px;border-top:1px solid var(--line);display:flex;gap:8px;align-items:center;background:rgba(10,6,18,.85)}
   #text{
     flex:1;min-height:44px;max-height:120px;padding:12px;border-radius:12px;resize:none;
@@ -267,6 +269,8 @@ async function send(raw){
   const memo = memoryCommand(text);
   if (memo !== null){ bubble(text, "me"); bubble(memo, "her"); speak(memo); return; }
 
+  if (IMAGE_RE.test(text)){ makeImage(text); return; }
+
   bubble(text, "me");
   if (!store.key){
     bubble("Нет ключа. Нажми ⚙ и вставь ключ DeepSeek.", "sys");
@@ -304,6 +308,55 @@ async function send(raw){
   } finally {
     busy = false; setStatus("в сети");
   }
+}
+
+const IMAGE_RE = /(нарисуй|сгенерируй|нарисуешь|сделай\s+(фото|картинк|изображени|арт|рисунок)|покажи\s+(фото|картинк|изображени|арт|рисунок))/i;
+const STOP = new Set(["нарисуй", "сгенерируй", "нарисуешь", "сделай", "покажи", "мне", "пожалуйста", "пж",
+                      "фото", "картинку", "картинка", "картинки", "изображение", "арт", "рисунок"]);
+
+function imagePrompt(text){
+  return text
+    .replace(/^капри[,.!\s]*/i, "")
+    .split(/\s+/)
+    .filter(w => w && !STOP.has(w.toLowerCase().replace(/[,.!?]+$/, "")))
+    .join(" ")
+    .trim();
+}
+
+let lastImageAt = 0;
+
+async function makeImage(text){
+  if (busy) return;
+  const wait = 50 - (Date.now() - lastImageAt) / 1000;
+  if (wait > 0){
+    bubble(`Лимит бесплатных картинок: одна в 45 секунд. Подожди ${Math.ceil(wait)} с.`, "sys");
+    return;
+  }
+  bubble(text, "me");
+  lastImageAt = Date.now();
+  const prompt = imagePrompt(text) || text;
+  const token = localStorage.getItem("capri_img_token") || "";
+  const url = "https://image.pollinations.ai/prompt/" + encodeURIComponent(prompt) +
+              "?width=1024&height=1024&nologo=true&seed=" + Math.floor(Math.random() * 1e6) +
+              (token ? "&token=" + encodeURIComponent(token) : "");
+  const box = document.createElement("div");
+  box.className = "msg her pic";
+  const img = new Image();
+  img.alt = prompt;
+  img.src = url;
+  img.onclick = () => window.open(url, "_blank");
+  box.appendChild(img);
+  chat.appendChild(box);
+  chat.scrollTop = chat.scrollHeight;
+  busy = true;
+  setStatus("рисую");
+  img.onload = () => { busy = false; setStatus("в сети"); speak("Готово."); };
+  img.onerror = () => {
+    busy = false;
+    setStatus("в сети");
+    box.className = "msg sys";
+    box.textContent = "Не получилось нарисовать, попробуй ещё раз.";
+  };
 }
 
 function memoryCommand(text){
