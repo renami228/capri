@@ -1,4 +1,4 @@
-const CACHE = "capri-v2";
+const CACHE = "capri-v3";
 const ASSETS = ["./", "./index.html", "./manifest.webmanifest", "./icon-192.png", "./icon-512.png"];
 
 self.addEventListener("install", e => {
@@ -16,6 +16,12 @@ self.addEventListener("activate", e => {
 self.addEventListener("fetch", e => {
   const url = new URL(e.request.url);
   if (url.origin !== location.origin) return; // запросы к API — только в сеть
+
+  // характер всегда свежий из репозитория
+  if (url.pathname.endsWith("/persona.md")) {
+    e.respondWith(fetch(e.request, {cache: "no-store"}));
+    return;
+  }
 
   // страницу всегда пробуем взять из сети: так правки видны сразу после обновления
   if (e.request.mode === "navigate") {
