@@ -81,6 +81,10 @@
     width:100%;padding:10px;border-radius:10px;border:1px solid var(--line);
     background:#0f0a1c;color:var(--text);font:inherit;
   }
+  #persona{
+    width:100%;min-height:130px;padding:10px;border-radius:10px;border:1px solid var(--line);
+    background:#0f0a1c;color:var(--text);font:inherit;resize:vertical;
+  }
   .row{display:flex;gap:8px;margin-top:14px;flex-wrap:wrap}
   button.act{
     flex:1;padding:10px 12px;border-radius:10px;border:1px solid var(--line);
@@ -119,6 +123,8 @@
     <option value="deepseek-flash" selected>deepseek-flash — быстрая</option>
     <option value="deepseek-v4-pro">deepseek-v4-pro — умнее</option>
   </select>
+  <label for="persona">Характер</label>
+  <textarea id="persona" placeholder="Оставь пустым — будет встроенный характер. Здесь можно описать, как она говорит и что делает."></textarea>
   <div class="row">
     <button class="act primary" id="save">Сохранить</button>
     <button class="act" id="close">Закрыть</button>
@@ -137,6 +143,8 @@ const store = {
   set key(v){ localStorage.setItem("capri_key", v); },
   get model(){ return localStorage.getItem("capri_model") || "deepseek-flash"; },
   set model(v){ localStorage.setItem("capri_model", v); },
+  get persona(){ return localStorage.getItem("capri_persona") || ""; },
+  set persona(v){ localStorage.setItem("capri_persona", v); },
   get history(){ try { return JSON.parse(localStorage.getItem("capri_hist") || "[]"); } catch { return []; } },
   set history(v){ localStorage.setItem("capri_hist", JSON.stringify(v.slice(-12))); },
   get memory(){ try { return JSON.parse(localStorage.getItem("capri_mem") || "[]"); } catch { return []; } },
@@ -174,7 +182,7 @@ function clean(t){
 }
 
 function systemPrompt(){
-  const p = [SYSTEM];
+  const p = [store.persona.trim() || SYSTEM];
   const mem = store.memory;
   if (mem.length) p.push("Что ты помнишь о нём: " + mem.join("; ") + ".");
   return p.join("\n");
@@ -318,6 +326,7 @@ const dlg = $("settings");
 function openSettings(){
   $("key").value = store.key;
   $("model").value = ["deepseek-flash", "deepseek-v4-pro"].includes(store.model) ? store.model : "deepseek-flash";
+  $("persona").value = store.persona;
   if (dlg.showModal) dlg.showModal(); else dlg.setAttribute("open","");
 }
 $("openSettings").onclick = openSettings;
@@ -325,6 +334,7 @@ $("close").onclick = () => dlg.close();
 $("save").onclick = () => {
   store.key = $("key").value.trim();
   store.model = $("model").value;
+  store.persona = $("persona").value.trim();
   dlg.close();
   setStatus(store.key ? "в сети" : "нужен ключ");
   bubble("Настройки сохранены.", "sys");
