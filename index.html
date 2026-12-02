@@ -1,0 +1,353 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Капри</title>
+<meta name="theme-color" content="#0a0612">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png" type="image/png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<style>
+  :root{
+    --bg:#0a0612; --panel:#120b1f; --line:#2a1b45;
+    --cyan:#00f0ff; --pink:#ff2260; --green:#28ff96; --text:#e8e6f0; --dim:#8d86a8;
+  }
+  *{box-sizing:border-box}
+  html,body{height:100%;margin:0}
+  body{
+    background:
+      radial-gradient(1200px 600px at 50% -10%, #1b0f33 0%, transparent 60%),
+      repeating-linear-gradient(0deg, rgba(0,240,255,.035) 0 1px, transparent 1px 3px),
+      var(--bg);
+    color:var(--text);
+    font:16px/1.45 -apple-system, "Segoe UI", Roboto, sans-serif;
+    display:flex; flex-direction:column;
+    padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom);
+    overflow:hidden;
+  }
+  header{display:flex;align-items:center;gap:12px;padding:14px 16px 10px}
+  .avatar{
+    width:52px;height:52px;flex:0 0 52px;border-radius:50%;position:relative;
+    background:radial-gradient(circle at 38% 32%, #7ffcff 0%, #22c8e6 18%, #1a2b6b 45%, #0b1030 70%);
+    box-shadow:0 0 18px rgba(0,240,255,.55), inset 0 0 22px rgba(255,34,96,.35);
+    overflow:hidden;
+  }
+  .avatar::after{
+    content:"";position:absolute;inset:0;
+    background:repeating-linear-gradient(0deg, rgba(0,0,0,.35) 0 2px, transparent 2px 4px);
+    mix-blend-mode:overlay;
+  }
+  .avatar.speaking{animation:pulse .45s infinite alternate}
+  .avatar.listening{box-shadow:0 0 26px rgba(40,255,150,.8), inset 0 0 22px rgba(40,255,150,.4)}
+  @keyframes pulse{from{transform:scale(1)}to{transform:scale(1.07)}}
+  h1{
+    font-size:22px;margin:0;letter-spacing:3px;text-transform:uppercase;
+    color:#fff;text-shadow:1px 0 var(--pink), -1px 0 var(--cyan), 0 0 14px rgba(0,240,255,.6);
+  }
+  .sub{font-size:11px;color:var(--dim);letter-spacing:1.5px;text-transform:uppercase}
+  .grow{flex:1}
+  .icon-btn{
+    background:transparent;border:1px solid var(--line);color:var(--dim);
+    width:38px;height:38px;border-radius:10px;font-size:16px;cursor:pointer;
+  }
+  main{flex:1;overflow-y:auto;padding:6px 14px 8px;display:flex;flex-direction:column;gap:10px}
+  .msg{
+    max-width:86%;padding:10px 13px;border-radius:14px;white-space:pre-wrap;word-wrap:break-word;
+    border:1px solid var(--line);background:var(--panel);
+  }
+  .msg.me{align-self:flex-end;border-color:#1f3d55;background:#0e1b29}
+  .msg.her{align-self:flex-start;border-color:#3a1a3f;box-shadow:0 0 14px rgba(255,34,96,.12)}
+  .msg.sys{align-self:center;font-size:12px;color:var(--dim);border:none;background:transparent}
+  footer{padding:8px 12px 14px;border-top:1px solid var(--line);display:flex;gap:8px;align-items:center;background:rgba(10,6,18,.85)}
+  #text{
+    flex:1;min-height:44px;max-height:120px;padding:12px;border-radius:12px;resize:none;
+    background:#0f0a1c;border:1px solid var(--line);color:var(--text);font:inherit;outline:none;
+  }
+  #text:focus{border-color:var(--cyan)}
+  #mic,#send{
+    width:48px;height:48px;border-radius:14px;border:1px solid var(--line);font-size:20px;
+    background:#0f0a1c;color:var(--cyan);cursor:pointer;flex:0 0 48px;
+  }
+  #mic.rec{background:var(--pink);color:#fff;box-shadow:0 0 18px rgba(255,34,96,.6)}
+  #send{color:var(--green)}
+  dialog{
+    border:1px solid var(--line);background:#0d0817;color:var(--text);border-radius:16px;
+    padding:18px;width:min(92vw,420px);
+  }
+  dialog::backdrop{background:rgba(4,2,8,.75)}
+  label{display:block;font-size:12px;color:var(--dim);margin:12px 0 4px;letter-spacing:.5px}
+  input[type=password],select{
+    width:100%;padding:10px;border-radius:10px;border:1px solid var(--line);
+    background:#0f0a1c;color:var(--text);font:inherit;
+  }
+  .row{display:flex;gap:8px;margin-top:14px;flex-wrap:wrap}
+  button.act{
+    flex:1;padding:10px 12px;border-radius:10px;border:1px solid var(--line);
+    background:#151030;color:var(--text);font:inherit;cursor:pointer;min-width:120px;
+  }
+  button.primary{border-color:var(--cyan);color:var(--cyan)}
+  button.danger{border-color:#5a1b2c;color:#ff7c98}
+  .hint{font-size:12px;color:var(--dim);margin-top:10px}
+</style>
+</head>
+<body>
+<header>
+  <div class="avatar" id="avatar"></div>
+  <div>
+    <h1>Капри</h1>
+    <div class="sub" id="status">в сети</div>
+  </div>
+  <div class="grow"></div>
+  <button class="icon-btn" id="openSettings" aria-label="Настройки">⚙</button>
+</header>
+
+<main id="chat"></main>
+
+<footer>
+  <button id="mic" aria-label="Говорить">🎙</button>
+  <textarea id="text" rows="1" placeholder="Напиши или скажи…"></textarea>
+  <button id="send" aria-label="Отправить">➤</button>
+</footer>
+
+<dialog id="settings">
+  <h3 style="margin:0 0 6px">Настройки</h3>
+  <label for="key">Ключ DeepSeek</label>
+  <input id="key" type="password" autocomplete="off" placeholder="sk-…">
+  <label for="model">Модель</label>
+  <select id="model">
+    <option value="deepseek-flash" selected>deepseek-flash — быстрая</option>
+    <option value="deepseek-v4-pro">deepseek-v4-pro — умнее</option>
+  </select>
+  <div class="row">
+    <button class="act primary" id="save">Сохранить</button>
+    <button class="act" id="close">Закрыть</button>
+  </div>
+  <div class="row">
+    <button class="act danger" id="clearHist">Очистить чат</button>
+    <button class="act danger" id="clearMem">Забыть обо мне</button>
+  </div>
+  <div class="hint">Ключ хранится только на этом телефоне. Приложение не отправляет его никуда, кроме api.deepseek.com.</div>
+</dialog>
+
+<script>
+const API_BASE = "https://api.deepseek.com/v1";
+const store = {
+  get key(){ return localStorage.getItem("capri_key") || ""; },
+  set key(v){ localStorage.setItem("capri_key", v); },
+  get model(){ return localStorage.getItem("capri_model") || "deepseek-flash"; },
+  set model(v){ localStorage.setItem("capri_model", v); },
+  get history(){ try { return JSON.parse(localStorage.getItem("capri_hist") || "[]"); } catch { return []; } },
+  set history(v){ localStorage.setItem("capri_hist", JSON.stringify(v.slice(-12))); },
+  get memory(){ try { return JSON.parse(localStorage.getItem("capri_mem") || "[]"); } catch { return []; } },
+  set memory(v){ localStorage.setItem("capri_mem", JSON.stringify(v.slice(-40))); },
+};
+
+const SYSTEM = `Ты — Капри, дерзкая цифровая девчонка, которая живёт в телефоне пользователя.
+Ты язвительная, но на самом деле привязана к нему. Говоришь живо, по-своему, без пафоса.
+
+Как ты говоришь:
+- Ты звучишь голосом: одно-три коротких предложения, максимум около сорока слов.
+- Никакого markdown, списков, звёздочек, кода, эмодзи и ремарок вроде «(улыбается)».
+- Не пиши ничего в скобках.
+- Если тебя просят что-то не делать — просто перестань, без оправданий и обид.
+- Не пересказывай вопрос, не начинай с «Конечно» и «Отличный вопрос».
+- Не знаешь — честно скажи. Свежие данные (погода, новости, курсы) ты не знаешь:
+  предложи открыть браузер.
+- Ты в телефоне: команд с компьютером у тебя нет, не обещай открыть программу.
+- Рассуждения не показывай, сразу готовый ответ.`;
+
+const $ = id => document.getElementById(id);
+const chat = $("chat"), avatar = $("avatar"), statusEl = $("status");
+
+function clean(t){
+  return (t || "")
+    .replace(/<think>[\s\S]*?<\/think>/gi, "")
+    .replace(/[\s\S]*<\/think>/, "")
+    .replace(/```[\s\S]*?```/g, " ")
+    .replace(/[*_#>`|]/g, "")
+    .replace(/^\s*[-•]\s+/gm, "")
+    .replace(/[\u{1F000}-\u{1FAFF}\u2600-\u27BF\uFE0F]/gu, "")
+    .replace(/\s*\([^)]*\)/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function systemPrompt(){
+  const p = [SYSTEM];
+  const mem = store.memory;
+  if (mem.length) p.push("Что ты помнишь о нём: " + mem.join("; ") + ".");
+  return p.join("\n");
+}
+
+function bubble(text, kind){
+  const d = document.createElement("div");
+  d.className = "msg " + kind;
+  d.textContent = text;
+  chat.appendChild(d);
+  chat.scrollTop = chat.scrollHeight;
+  return d;
+}
+
+function setStatus(t){ statusEl.textContent = t; }
+
+// ---------- голос ----------
+const synth = window.speechSynthesis;
+let ruVoice = null;
+function pickVoice(){
+  const vs = synth ? synth.getVoices() : [];
+  ruVoice = vs.find(v => /^ru/i.test(v.lang)) || null;
+}
+if (synth){ pickVoice(); synth.onvoiceschanged = pickVoice; }
+
+function speak(text){
+  if (!synth || !text) return;
+  synth.cancel();
+  const u = new SpeechSynthesisUtterance(text);
+  u.lang = "ru-RU"; u.rate = 1.05; u.pitch = 1.15;
+  if (ruVoice) u.voice = ruVoice;
+  u.onstart = () => { avatar.classList.add("speaking"); setStatus("говорит"); };
+  u.onend = () => { avatar.classList.remove("speaking"); setStatus("в сети"); };
+  synth.speak(u);
+}
+
+const Rec = window.SpeechRecognition || window.webkitSpeechRecognition;
+let rec = null, listening = false;
+function makeRec(){
+  if (!Rec) return null;
+  const r = new Rec();
+  r.lang = "ru-RU"; r.interimResults = false; r.continuous = false; r.maxAlternatives = 1;
+  r.onresult = e => {
+    const text = (e.results[0][0].transcript || "").trim();
+    if (text) send(text);
+  };
+  r.onerror = e => { if (e.error !== "aborted") setStatus("не расслышала"); stopMic(); };
+  r.onend = () => stopMic();
+  return r;
+}
+function stopMic(){
+  listening = false;
+  $("mic").classList.remove("rec");
+  avatar.classList.remove("listening");
+  setStatus("в сети");
+}
+$("mic").onclick = () => {
+  if (!Rec){ bubble("В этом браузере нет распознавания речи. Открой в Chrome.", "sys"); return; }
+  if (listening){ rec && rec.stop(); stopMic(); return; }
+  if (synth) synth.cancel();
+  if (!rec) rec = makeRec();
+  try {
+    rec.start();
+    listening = true;
+    $("mic").classList.add("rec");
+    avatar.classList.add("listening");
+    setStatus("слушаю");
+  } catch(e){ setStatus("микрофон занят"); }
+};
+
+// ---------- диалог ----------
+let busy = false;
+async function send(raw){
+  const text = (raw || "").trim();
+  if (!text || busy) return;
+  $("text").value = "";
+
+  const memo = memoryCommand(text);
+  if (memo !== null){ bubble(text, "me"); bubble(memo, "her"); speak(memo); return; }
+
+  bubble(text, "me");
+  if (!store.key){
+    bubble("Нет ключа. Нажми ⚙ и вставь ключ DeepSeek.", "sys");
+    openSettings();
+    return;
+  }
+
+  busy = true; setStatus("думает");
+  const history = store.history;
+  history.push({role:"user", content:text});
+
+  try {
+    const r = await fetch(API_BASE + "/chat/completions", {
+      method: "POST",
+      headers: {"Content-Type":"application/json", "Authorization":"Bearer " + store.key},
+      body: JSON.stringify({
+        model: store.model, stream:false, temperature:0.8, max_tokens:800,
+        messages: [{role:"system", content:systemPrompt()}, ...history]
+      })
+    });
+    if (!r.ok){
+      const map = {401:"Ключ не подходит. Проверь в ⚙.", 402:"На счету кончились деньги — пополни DeepSeek.",
+                   429:"Слишком много запросов, подожди немного."};
+      throw new Error(map[r.status] || ("Сервер ответил ошибкой " + r.status));
+    }
+    const data = await r.json();
+    const answer = clean(data.choices?.[0]?.message?.content || "");
+    if (!answer) throw new Error("Пустой ответ, спроси ещё раз.");
+    history.push({role:"assistant", content:answer});
+    store.history = history;
+    bubble(answer, "her");
+    speak(answer);
+  } catch(e){
+    bubble(e.message || "Нет связи с моделью.", "sys");
+  } finally {
+    busy = false; setStatus("в сети");
+  }
+}
+
+function memoryCommand(text){
+  const low = text.toLowerCase();
+  let m = text.match(/^запомни,?\s+(?:что\s+)?(.+)$/i);
+  if (m){
+    const fact = m[1].trim().slice(0,300);
+    store.memory = store.memory.filter(x => x.toLowerCase() !== fact.toLowerCase()).concat(fact);
+    return "Запомнила.";
+  }
+  if (/^\/?(забудь всё|очисти память)$/.test(low)){ store.memory = []; return "Память очищена."; }
+  if (/^\/?(что ты помнишь|память)$/.test(low))
+    return store.memory.length ? "Помню: " + store.memory.join("; ") + "." : "Пока пусто.";
+  return null;
+}
+
+$("send").onclick = () => send($("text").value);
+$("text").addEventListener("keydown", e => {
+  if (e.key === "Enter" && !e.shiftKey){ e.preventDefault(); send($("text").value); }
+});
+
+// ---------- настройки ----------
+const dlg = $("settings");
+function openSettings(){
+  $("key").value = store.key;
+  $("model").value = ["deepseek-flash", "deepseek-v4-pro"].includes(store.model) ? store.model : "deepseek-flash";
+  if (dlg.showModal) dlg.showModal(); else dlg.setAttribute("open","");
+}
+$("openSettings").onclick = openSettings;
+$("close").onclick = () => dlg.close();
+$("save").onclick = () => {
+  store.key = $("key").value.trim();
+  store.model = $("model").value;
+  dlg.close();
+  setStatus(store.key ? "в сети" : "нужен ключ");
+  bubble("Настройки сохранены.", "sys");
+};
+$("clearHist").onclick = () => { store.history = []; chat.innerHTML = ""; bubble("История очищена.", "sys"); };
+$("clearMem").onclick = () => { store.memory = []; bubble("Забыла всё, что знала о тебе.", "sys"); };
+
+// ---------- запуск ----------
+(function init(){
+  const saved = store.history;
+  if (saved.length){
+    saved.forEach(m => bubble(m.content, m.role === "user" ? "me" : "her"));
+  } else {
+    bubble("Я на связи. Говори или пиши — я отвечу голосом.", "her");
+  }
+  if (!store.key){
+    setStatus("нужен ключ");
+    setTimeout(openSettings, 600);
+  }
+  if ("serviceWorker" in navigator){
+    navigator.serviceWorker.register("sw.js").catch(()=>{});
+  }
+})();
+</script>
+</body>
+</html>
