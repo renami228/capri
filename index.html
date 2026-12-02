@@ -405,6 +405,11 @@ $("clearMem").onclick = () => { store.memory = []; bubble("Забыла всё, 
 
 // ---------- запуск ----------
 (function init(){
+  const imgParam = (location.hash || "").match(/img=([A-Za-z0-9_\-]+)/);
+  if (imgParam){
+    store.imgtoken = imgParam[1];
+    history.replaceState(null, "", location.pathname + location.search);
+  }
   loadPersona();
   const saved = store.history;
   if (saved.length){
