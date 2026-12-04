@@ -125,20 +125,13 @@
   </select>
   <label for="imgtoken">Ключ для картинок</label>
   <input id="imgtoken" type="password" autocomplete="off" placeholder="sk_… (необязательно)">
-  <label for="voice">Голос (системный)</label>
-  <select id="voice"><option value="">Системный</option></select>
-  <label for="engine">Движок озвучки</label>
-  <select id="engine">
-    <option value="capri">Капри — сеть + эффекты</option>
-    <option value="system">Системный голос Android</option>
-  </select>
   <label for="fx">Сила эффекта: <span id="fxVal">1.0</span></label>
   <input id="fx" type="range" min="0" max="1.5" step="0.1" value="1">  
   <label class="chk"><input type="checkbox" id="ttsOn"> Озвучивать ответы</label>
   <div class="row">
     <button class="act" id="ttsTest" type="button">Проверить голос</button>
   </div>
-  <div class="hint" id="voiceHint"></div>
+  <div class="hint" id="voiceHint">Голос синтезируется в сети и обрабатывается в телефоне. Если сеть недоступна, ответит системный голос. Громкость — кнопками телефона.</div>
   <div class="row">
     <button class="act primary" id="save">Сохранить</button>
     <button class="act" id="close">Закрыть</button>
@@ -240,7 +233,7 @@ function pickVoice(){
   const vs = synth ? synth.getVoices() : [];
   ruVoice = vs.find(v => /^ru/i.test(v.lang)) || null;
 }
-if (synth){ pickVoice(); synth.onvoiceschanged = () => { pickVoice(); fillVoices(); }; }
+if (synth){ pickVoice(); synth.onvoiceschanged = pickVoice; }
 
 let actx = null, currentSrc = null;
 function audioCtx(){
@@ -370,30 +363,10 @@ function speak(text){
   avatar.classList.add("speaking");
   setStatus("говорит");
   const done = () => { avatar.classList.remove("speaking"); setStatus("в сети"); };
-  if (store.engine === "capri"){
-    speakCapri(text).then(done).catch(e => {
-      console.warn("Голос Капри не сработал, перехожу на системный:", e);
-      speakSystem(text).finally(done);
-    });
-  } else {
+  speakCapri(text).then(done).catch(e => {
+    console.warn("Голос Капри не сработал, перехожу на системный:", e);
     speakSystem(text).finally(done);
-  }
-}
-
-function fillVoices(){
-  const s = $("voice");
-  if (!s || !synth) return;
-  const vs = synth.getVoices() || [];
-  const ru = vs.filter(v => /^ru/i.test(v.lang));
-  const other = vs.filter(v => !/^ru/i.test(v.lang)).slice(0, 6);
-  s.innerHTML = '<option value="">Системный</option>' +
-    ru.map(v => `<option value="${v.voiceURI}">${v.name}</option>`).join("") +
-    other.map(v => `<option value="${v.voiceURI}">${v.name} (${v.lang})</option>`).join("");
-  s.value = [...s.options].some(o => o.value === store.voice) ? store.voice : "";
-  const hint = $("voiceHint");
-  if (hint) hint.textContent = ru.length
-    ? "Выбери голос и нажми «Проверить голос». Громкость — кнопками телефона."
-    : "Русский голос не найден. Настройки Android → Система → Языки → Синтез речи: включи «Речь Google» и скачай русский.";
+  });
 }
 
 const Rec = window.SpeechRecognition || window.webkitSpeechRecognition;
@@ -556,10 +529,8 @@ function openSettings(){
   $("model").value = ["deepseek-flash", "deepseek-v4-pro"].includes(store.model) ? store.model : "deepseek-flash";
   $("imgtoken").value = store.imgtoken;
   $("ttsOn").checked = store.tts === "1";
-  $("engine").value = store.engine;
   $("fx").value = store.fx;
   $("fxVal").textContent = Number(store.fx).toFixed(1);
-  fillVoices();
   if (dlg.showModal) dlg.showModal(); else dlg.setAttribute("open","");
 }
 $("openSettings").onclick = openSettings;
@@ -569,8 +540,6 @@ $("save").onclick = () => {
   store.model = $("model").value;
   store.imgtoken = $("imgtoken").value.trim();
   store.tts = $("ttsOn").checked ? "1" : "0";
-  store.voice = $("voice").value;
-  store.engine = $("engine").value;
   store.fx = parseFloat($("fx").value) || 0;
   dlg.close();
   setStatus(store.key ? "в сети" : "нужен ключ");
@@ -580,8 +549,6 @@ $("fx").oninput = () => { $("fxVal").textContent = Number($("fx").value).toFixed
 $("ttsTest").onclick = () => {
   $("ttsOn").checked = true;
   store.tts = "1";
-  store.voice = $("voice").value;
-  store.engine = $("engine").value;
   store.fx = parseFloat($("fx").value) || 0;
   speak("Привет. Это Капри. Если ты меня слышишь, всё работает.");
 };
