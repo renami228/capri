@@ -125,8 +125,15 @@
   </select>
   <label for="imgtoken">Ключ для картинок</label>
   <input id="imgtoken" type="password" autocomplete="off" placeholder="sk_… (необязательно)">
-  <label for="voice">Голос</label>
+  <label for="voice">Голос (системный)</label>
   <select id="voice"><option value="">Системный</option></select>
+  <label for="engine">Движок озвучки</label>
+  <select id="engine">
+    <option value="capri">Капри — сеть + эффекты</option>
+    <option value="system">Системный голос Android</option>
+  </select>
+  <label for="fx">Сила эффекта: <span id="fxVal">1.0</span></label>
+  <input id="fx" type="range" min="0" max="1.5" step="0.1" value="1">  
   <label class="chk"><input type="checkbox" id="ttsOn"> Озвучивать ответы</label>
   <div class="row">
     <button class="act" id="ttsTest" type="button">Проверить голос</button>
@@ -156,6 +163,10 @@ const store = {
   set tts(v){ localStorage.setItem("capri_tts", v); },
   get voice(){ return localStorage.getItem("capri_voice") || ""; },
   set voice(v){ localStorage.setItem("capri_voice", v); },
+  get engine(){ return localStorage.getItem("capri_engine") || "capri"; },
+  set engine(v){ localStorage.setItem("capri_engine", v); },
+  get fx(){ const v = parseFloat(localStorage.getItem("capri_fx")); return isNaN(v) ? 1 : v; },
+  set fx(v){ localStorage.setItem("capri_fx", String(v)); },
   get history(){ try { return JSON.parse(localStorage.getItem("capri_hist") || "[]"); } catch { return []; } },
   set history(v){ localStorage.setItem("capri_hist", JSON.stringify(v.slice(-12))); },
   get memory(){ try { return JSON.parse(localStorage.getItem("capri_mem") || "[]"); } catch { return []; } },
@@ -231,18 +242,131 @@ function pickVoice(){
 }
 if (synth){ pickVoice(); synth.onvoiceschanged = () => { pickVoice(); fillVoices(); }; }
 
+let actx = null, currentSrc = null;
+function audioCtx(){
+  if (!actx) actx = new (window.AudioContext || window.webkitAudioContext)();
+  if (actx.state === "suspended") actx.resume().catch(() => {});
+  return actx;
+}
+
+function stopSpeaking(){
+  if (currentSrc){ try { currentSrc.stop(); } catch(e){} currentSrc = null; }
+  if (synth) synth.cancel();
+}
+
+function splitSpeech(text, max){
+  const out = [];
+  for (const part of text.split(/(?<=[.!?…])\s+/)){
+    let s = part.trim();
+    if (!s) continue;
+    while (s.length > max){
+      let cut = s.lastIndexOf(" ", max);
+      if (cut < 40) cut = max;
+      out.push(s.slice(0, cut).trim());
+      s = s.slice(cut).trim();
+    }
+    if (s) out.push(s);
+  }
+  return out.length ? out : [text];
+}
+
+async function rvAudio(text){
+  const url = "https://code.responsivevoice.org/getvoice.php?t=" + encodeURIComponent(text) +
+              "&tl=ru&sv=g1&vn=&pitch=0.55&rate=0.52&vol=1";
+  const r = await fetch(url, {cache: "no-store"});
+  if (!r.ok) throw new Error("voice " + r.status);
+  return await audioCtx().decodeAudioData(await r.arrayBuffer());
+}
+
+function bufferToMono(buf){
+  const n = buf.length, ch = buf.numberOfChannels;
+  const x = new Float32Array(n);
+  for (let c = 0; c < ch; c++){
+    const d = buf.getChannelData(c);
+    for (let i = 0; i < n; i++) x[i] += d[i] / ch;
+  }
+  return x;
+}
+
+function applyFx(x, sr, strength){
+  const s = Math.max(0, Math.min(1.5, strength));
+  if (s < 0.02) return x;
+  const n = x.length;
+  const acc = new Float32Array(x);
+  const copies = [[1.012, 11, 0.32], [0.989, 19, 0.30], [1.024, 29, 0.18]];
+  for (const [factor, delayMs, gain] of copies){
+    const off = delayMs * sr / 1000;
+    const g = gain * s;
+    for (let i = 0; i < n; i++){
+      const pos = i * factor - off;
+      const p = Math.floor(pos);
+      if (p >= 0 && p + 1 < n){
+        const f = pos - p;
+        acc[i] += (x[p] * (1 - f) + x[p + 1] * f) * g;
+      }
+    }
+  }
+  const c = 0.22 * s * s, k = 96;
+  for (let i = 0; i < n; i++){
+    const q = Math.round(acc[i] * k) / k;
+    acc[i] = acc[i] * (1 - c) + q * c;
+  }
+  let peak = 0;
+  for (let i = 0; i < n; i++) peak = Math.max(peak, Math.abs(acc[i]));
+  const g = peak > 0.95 ? 0.95 / peak : 1;
+  for (let i = 0; i < n; i++) acc[i] = Math.tanh(acc[i] * g * 1.1);
+  return acc;
+}
+
+function playMono(x, sr){
+  return new Promise(resolve => {
+    const ctx = audioCtx();
+    const buf = ctx.createBuffer(1, x.length, sr);
+    buf.copyToChannel(x, 0);
+    const src = ctx.createBufferSource();
+    src.buffer = buf;
+    src.connect(ctx.destination);
+    currentSrc = src;
+    src.onended = () => { if (currentSrc === src) currentSrc = null; resolve(); };
+    src.start();
+  });
+}
+
+async function speakCapri(text){
+  for (const part of splitSpeech(text, 170)){
+    const buf = await rvAudio(part);
+    await playMono(applyFx(bufferToMono(buf), buf.sampleRate, store.fx), buf.sampleRate);
+  }
+}
+
+function speakSystem(text){
+  return new Promise(resolve => {
+    if (!synth) return resolve();
+    const u = new SpeechSynthesisUtterance(text);
+    u.lang = "ru-RU"; u.rate = 1.05; u.pitch = 1.15; u.volume = 1;
+    const chosen = (synth.getVoices() || []).find(v => v.voiceURI === store.voice);
+    if (chosen) u.voice = chosen;
+    else if (ruVoice) u.voice = ruVoice;
+    u.onend = resolve;
+    u.onerror = resolve;
+    synth.speak(u);
+  });
+}
+
 function speak(text){
-  if (!synth || !text || store.tts !== "1") return;
-  synth.cancel();
-  const u = new SpeechSynthesisUtterance(text);
-  u.lang = "ru-RU"; u.rate = 1.05; u.pitch = 1.15; u.volume = 1;
-  const chosen = (synth.getVoices() || []).find(v => v.voiceURI === store.voice);
-  if (chosen) u.voice = chosen;
-  else if (ruVoice) u.voice = ruVoice;
-  u.onstart = () => { avatar.classList.add("speaking"); setStatus("говорит"); };
-  u.onend = () => { avatar.classList.remove("speaking"); setStatus("в сети"); };
-  u.onerror = () => { avatar.classList.remove("speaking"); setStatus("в сети"); };
-  synth.speak(u);
+  if (!text || store.tts !== "1") return;
+  stopSpeaking();
+  avatar.classList.add("speaking");
+  setStatus("говорит");
+  const done = () => { avatar.classList.remove("speaking"); setStatus("в сети"); };
+  if (store.engine === "capri"){
+    speakCapri(text).then(done).catch(e => {
+      console.warn("Голос Капри не сработал, перехожу на системный:", e);
+      speakSystem(text).finally(done);
+    });
+  } else {
+    speakSystem(text).finally(done);
+  }
 }
 
 function fillVoices(){
@@ -284,7 +408,7 @@ function stopMic(){
 $("mic").onclick = () => {
   if (!Rec){ bubble("В этом браузере нет распознавания речи. Открой в Chrome.", "sys"); return; }
   if (listening){ rec && rec.stop(); stopMic(); return; }
-  if (synth) synth.cancel();
+  stopSpeaking();
   if (!rec) rec = makeRec();
   try {
     rec.start();
@@ -421,6 +545,9 @@ function openSettings(){
   $("model").value = ["deepseek-flash", "deepseek-v4-pro"].includes(store.model) ? store.model : "deepseek-flash";
   $("imgtoken").value = store.imgtoken;
   $("ttsOn").checked = store.tts === "1";
+  $("engine").value = store.engine;
+  $("fx").value = store.fx;
+  $("fxVal").textContent = Number(store.fx).toFixed(1);
   fillVoices();
   if (dlg.showModal) dlg.showModal(); else dlg.setAttribute("open","");
 }
@@ -432,14 +559,19 @@ $("save").onclick = () => {
   store.imgtoken = $("imgtoken").value.trim();
   store.tts = $("ttsOn").checked ? "1" : "0";
   store.voice = $("voice").value;
+  store.engine = $("engine").value;
+  store.fx = parseFloat($("fx").value) || 0;
   dlg.close();
   setStatus(store.key ? "в сети" : "нужен ключ");
   bubble("Настройки сохранены.", "sys");
 };
+$("fx").oninput = () => { $("fxVal").textContent = Number($("fx").value).toFixed(1); };
 $("ttsTest").onclick = () => {
   $("ttsOn").checked = true;
   store.tts = "1";
   store.voice = $("voice").value;
+  store.engine = $("engine").value;
+  store.fx = parseFloat($("fx").value) || 0;
   speak("Привет. Это Капри. Если ты меня слышишь, всё работает.");
 };
 $("clearHist").onclick = () => { store.history = []; chat.innerHTML = ""; bubble("История очищена.", "sys"); };
