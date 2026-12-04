@@ -91,6 +91,8 @@
   button.primary{border-color:var(--cyan);color:var(--cyan)}
   button.danger{border-color:#5a1b2c;color:#ff7c98}
   .hint{font-size:12px;color:var(--dim);margin-top:10px}
+  label.chk{display:flex;align-items:center;gap:8px;margin-top:14px;color:var(--text);font-size:14px}
+  label.chk input{width:18px;height:18px;accent-color:#00f0ff}
 </style>
 </head>
 <body>
@@ -123,6 +125,13 @@
   </select>
   <label for="imgtoken">Ключ для картинок</label>
   <input id="imgtoken" type="password" autocomplete="off" placeholder="sk_… (необязательно)">
+  <label for="voice">Голос</label>
+  <select id="voice"><option value="">Системный</option></select>
+  <label class="chk"><input type="checkbox" id="ttsOn"> Озвучивать ответы</label>
+  <div class="row">
+    <button class="act" id="ttsTest" type="button">Проверить голос</button>
+  </div>
+  <div class="hint" id="voiceHint"></div>
   <div class="row">
     <button class="act primary" id="save">Сохранить</button>
     <button class="act" id="close">Закрыть</button>
@@ -143,6 +152,10 @@ const store = {
   set model(v){ localStorage.setItem("capri_model", v); },
   get imgtoken(){ return localStorage.getItem("capri_img_token") || ""; },
   set imgtoken(v){ localStorage.setItem("capri_img_token", v); },
+  get tts(){ const v = localStorage.getItem("capri_tts"); return v === null ? "1" : v; },
+  set tts(v){ localStorage.setItem("capri_tts", v); },
+  get voice(){ return localStorage.getItem("capri_voice") || ""; },
+  set voice(v){ localStorage.setItem("capri_voice", v); },
   get history(){ try { return JSON.parse(localStorage.getItem("capri_hist") || "[]"); } catch { return []; } },
   set history(v){ localStorage.setItem("capri_hist", JSON.stringify(v.slice(-12))); },
   get memory(){ try { return JSON.parse(localStorage.getItem("capri_mem") || "[]"); } catch { return []; } },
@@ -216,17 +229,36 @@ function pickVoice(){
   const vs = synth ? synth.getVoices() : [];
   ruVoice = vs.find(v => /^ru/i.test(v.lang)) || null;
 }
-if (synth){ pickVoice(); synth.onvoiceschanged = pickVoice; }
+if (synth){ pickVoice(); synth.onvoiceschanged = () => { pickVoice(); fillVoices(); }; }
 
 function speak(text){
-  if (!synth || !text) return;
+  if (!synth || !text || store.tts !== "1") return;
   synth.cancel();
   const u = new SpeechSynthesisUtterance(text);
-  u.lang = "ru-RU"; u.rate = 1.05; u.pitch = 1.15;
-  if (ruVoice) u.voice = ruVoice;
+  u.lang = "ru-RU"; u.rate = 1.05; u.pitch = 1.15; u.volume = 1;
+  const chosen = (synth.getVoices() || []).find(v => v.voiceURI === store.voice);
+  if (chosen) u.voice = chosen;
+  else if (ruVoice) u.voice = ruVoice;
   u.onstart = () => { avatar.classList.add("speaking"); setStatus("говорит"); };
   u.onend = () => { avatar.classList.remove("speaking"); setStatus("в сети"); };
+  u.onerror = () => { avatar.classList.remove("speaking"); setStatus("в сети"); };
   synth.speak(u);
+}
+
+function fillVoices(){
+  const s = $("voice");
+  if (!s || !synth) return;
+  const vs = synth.getVoices() || [];
+  const ru = vs.filter(v => /^ru/i.test(v.lang));
+  const other = vs.filter(v => !/^ru/i.test(v.lang)).slice(0, 6);
+  s.innerHTML = '<option value="">Системный</option>' +
+    ru.map(v => `<option value="${v.voiceURI}">${v.name}</option>`).join("") +
+    other.map(v => `<option value="${v.voiceURI}">${v.name} (${v.lang})</option>`).join("");
+  s.value = [...s.options].some(o => o.value === store.voice) ? store.voice : "";
+  const hint = $("voiceHint");
+  if (hint) hint.textContent = ru.length
+    ? "Выбери голос и нажми «Проверить голос». Громкость — кнопками телефона."
+    : "Русский голос не найден. Настройки Android → Система → Языки → Синтез речи: включи «Речь Google» и скачай русский.";
 }
 
 const Rec = window.SpeechRecognition || window.webkitSpeechRecognition;
@@ -388,6 +420,8 @@ function openSettings(){
   $("key").value = store.key;
   $("model").value = ["deepseek-flash", "deepseek-v4-pro"].includes(store.model) ? store.model : "deepseek-flash";
   $("imgtoken").value = store.imgtoken;
+  $("ttsOn").checked = store.tts === "1";
+  fillVoices();
   if (dlg.showModal) dlg.showModal(); else dlg.setAttribute("open","");
 }
 $("openSettings").onclick = openSettings;
@@ -396,9 +430,17 @@ $("save").onclick = () => {
   store.key = $("key").value.trim();
   store.model = $("model").value;
   store.imgtoken = $("imgtoken").value.trim();
+  store.tts = $("ttsOn").checked ? "1" : "0";
+  store.voice = $("voice").value;
   dlg.close();
   setStatus(store.key ? "в сети" : "нужен ключ");
   bubble("Настройки сохранены.", "sys");
+};
+$("ttsTest").onclick = () => {
+  $("ttsOn").checked = true;
+  store.tts = "1";
+  store.voice = $("voice").value;
+  speak("Привет. Это Капри. Если ты меня слышишь, всё работает.");
 };
 $("clearHist").onclick = () => { store.history = []; chat.innerHTML = ""; bubble("История очищена.", "sys"); };
 $("clearMem").onclick = () => { store.memory = []; bubble("Забыла всё, что знала о тебе.", "sys"); };
