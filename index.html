@@ -291,28 +291,39 @@ function bufferToMono(buf){
 function applyFx(x, sr, strength){
   const s = Math.max(0, Math.min(1.5, strength));
   if (s < 0.02) return x;
-  const n = x.length;
-  const acc = new Float32Array(x);
-  const copies = [[1.012, 11, 0.32], [0.989, 19, 0.30], [1.024, 29, 0.18]];
-  for (const [factor, delayMs, gain] of copies){
-    const off = delayMs * sr / 1000;
-    const g = gain * s;
+  // питч вверх — моложе и выше
+  const factor = 1 + 0.13 * Math.min(1, s);
+  const n0 = Math.floor(x.length / factor);
+  const y = new Float32Array(n0);
+  for (let i = 0; i < n0; i++){
+    const pos = i * factor, p = Math.floor(pos), f = pos - p;
+    y[i] = x[p] * (1 - f) + (x[p + 1] || 0) * f;
+  }
+  // хор из трёх расстроенных копий
+  const n = n0;
+  const acc = new Float32Array(y);
+  for (const [fac, delayMs, gain] of [[1.012, 11, 0.32], [0.989, 19, 0.30], [1.024, 29, 0.18]]){
+    const off = delayMs * sr / 1000, g = gain * s;
     for (let i = 0; i < n; i++){
-      const pos = i * factor - off;
-      const p = Math.floor(pos);
+      const pos = i * fac - off, p = Math.floor(pos);
       if (p >= 0 && p + 1 < n){
         const f = pos - p;
-        acc[i] += (x[p] * (1 - f) + x[p + 1] * f) * g;
+        acc[i] += (y[p] * (1 - f) + y[p + 1] * f) * g;
       }
     }
   }
+  // кольцевая модуляция, эхо и цифровой хруст
+  const d = Math.round(0.085 * sr);
   const c = 0.22 * s * s, k = 96;
-  for (let i = 0; i < n; i++){
-    const q = Math.round(acc[i] * k) / k;
-    acc[i] = acc[i] * (1 - c) + q * c;
-  }
   let peak = 0;
-  for (let i = 0; i < n; i++) peak = Math.max(peak, Math.abs(acc[i]));
+  for (let i = 0; i < n; i++){
+    let v = acc[i] * (1 - 0.12 * s + 0.12 * s * Math.sin(2 * Math.PI * 42 * i / sr));
+    if (i >= d) v += acc[i - d] * 0.22 * s;
+    v = v * (1 - c) + (Math.round(v * k) / k) * c;
+    acc[i] = v;
+    const a = Math.abs(v);
+    if (a > peak) peak = a;
+  }
   const g = peak > 0.95 ? 0.95 / peak : 1;
   for (let i = 0; i < n; i++) acc[i] = Math.tanh(acc[i] * g * 1.1);
   return acc;
