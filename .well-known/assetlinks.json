@@ -1,0 +1,10 @@
+[{
+  "relation": ["delegate_permission/common.handle_all_urls"],
+  "target": {
+    "namespace": "android_app",
+    "package_name": "io.github.renami228.capri",
+    "sha256_cert_fingerprints": [
+      "35:D3:2F:F3:CA:50:DF:CB:9E:E4:B1:DA:77:08:E4:AE:2C:08:CB:90:6C:DF:FC:7F:1E:D2:AA:BE:C8:35:BB:83"
+    ]
+  }
+}]
