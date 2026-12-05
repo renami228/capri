@@ -189,6 +189,15 @@
   </select>
   <label for="imgtoken">Ключ для картинок</label>
   <input id="imgtoken" type="password" autocomplete="off" placeholder="sk_… (необязательно)">
+  <label for="vprov">Распознавание фото — сервис</label>
+  <select id="vprov">
+    <option value="proxyapi" selected>proxyapi.ru (gpt-4o-mini)</option>
+    <option value="mistral">Mistral (pixtral)</option>
+    <option value="zhipu">Zhipu GLM-4V-Flash (бесплатно)</option>
+    <option value="openai">OpenAI напрямую</option>
+  </select>
+  <input id="vkey" type="password" autocomplete="off" placeholder="ключ зрения (необязательно)" style="margin-top:6px">
+  <input id="vmodel" type="text" autocomplete="off" placeholder="модель зрения (можно оставить пустым)" style="margin-top:6px">
   <label for="fx">Сила эффекта: <span id="fxVal">1.0</span></label>
   <input id="fx" type="range" min="0" max="1.5" step="0.1" value="1">  
   <label class="chk"><input type="checkbox" id="ttsOn"> Озвучивать ответы</label>
@@ -220,6 +229,12 @@ const store = {
   set tts(v){ localStorage.setItem("capri_tts", v); },
   get voice(){ return localStorage.getItem("capri_voice") || ""; },
   set voice(v){ localStorage.setItem("capri_voice", v); },
+  get vprov(){ return localStorage.getItem("capri_vprov") || "proxyapi"; },
+  set vprov(v){ localStorage.setItem("capri_vprov", v); },
+  get vkey(){ return localStorage.getItem("capri_vkey") || ""; },
+  set vkey(v){ localStorage.setItem("capri_vkey", v); },
+  get vmodel(){ return localStorage.getItem("capri_vmodel") || ""; },
+  set vmodel(v){ localStorage.setItem("capri_vmodel", v); },
   get engine(){ return localStorage.getItem("capri_engine") || "capri"; },
   set engine(v){ localStorage.setItem("capri_engine", v); },
   get fx(){ const v = parseFloat(localStorage.getItem("capri_fx")); return isNaN(v) ? 1 : v; },
@@ -517,7 +532,17 @@ function readImage(file){
       cv.width = Math.round(w * k);
       cv.height = Math.round(h * k);
       cv.getContext("2d").drawImage(im, 0, 0, cv.width, cv.height);
-      resolve({ url, thumb: cv.toDataURL("image/jpeg", 0.8), dims: w + "×" + h });
+      const vmax = 768;
+      let vthumb = "";
+      try {
+        const vk = Math.min(1, vmax / Math.max(cv.width, cv.height));
+        const vc = document.createElement("canvas");
+        vc.width = Math.max(1, Math.round(cv.width * vk));
+        vc.height = Math.max(1, Math.round(cv.height * vk));
+        vc.getContext("2d").drawImage(im, 0, 0, vc.width, vc.height);
+        vthumb = vc.toDataURL("image/jpeg", 0.7);
+      } catch (e) {}
+      resolve({ url, thumb: cv.toDataURL("image/jpeg", 0.8), vthumb, dims: w + "×" + h });
     };
     im.onerror = reject;
     im.src = url;
@@ -572,7 +597,7 @@ async function handleFiles(files){
       pending = { kind: "video", name: file.name, size: file.size, url: v.url, thumb: v.thumb, dims: v.dims, dur: v.dur };
     } else {
       const im = await readImage(file);
-      pending = { kind: "image", name: file.name, size: file.size, url: im.url, thumb: im.thumb, dims: im.dims };
+      pending = { kind: "image", name: file.name, size: file.size, url: im.url, thumb: im.thumb, vthumb: im.vthumb, dims: im.dims };
     }
     renderPending();
   } catch (e) {
@@ -623,11 +648,14 @@ async function send(raw){
     attach = pending;
     mediaBubble(attach, true);
     clearAttachment();
-    if (attach.thumb && /^(image|video)\//.test(attach.kind === "video" ? "video/" : "image/")){
+    if (attach.kind === "image" ? (attach.vthumb || attach.thumb) : attach.thumb){
       const vm = await visionModel();
       if (vm){
         setStatus("смотрит");
-        try { visionText = await describeImage(attach.thumb, vm, attach.kind === "video"); } catch (e) {}
+        try {
+          const src = attach.kind === "image" ? (attach.vthumb || attach.thumb) : attach.thumb;
+          visionText = await describeImage(src, vm, attach.kind === "video");
+        } catch (e) {}
         setStatus("в сети");
       }
     }
@@ -753,7 +781,54 @@ async function makeImage(text){
 
 const VISION_URL = "http://127.0.0.1:11434";
 
+const VISION_PROVIDERS = {
+  proxyapi: { base: "https://api.proxyapi.ru/openai/v1", model: "gpt-4o-mini" },
+  mistral:  { base: "https://api.mistral.ai/v1", model: "pixtral-12b-2409" },
+  zhipu:    { base: "https://open.bigmodel.cn/api/paas/v4", model: "glm-4v-flash" },
+  openai:   { base: "https://api.openai.com/v1", model: "gpt-4o-mini" }
+};
+
+async function cloudVision(dataUrl, isVideo){
+  const vk = store.vkey;
+  if (!vk) return "";
+  const prov = VISION_PROVIDERS[store.vprov] || VISION_PROVIDERS.proxyapi;
+  const model = store.vmodel || prov.model;
+  const prompt = (isVideo ? "Это кадр из видео. " : "") +
+    "Опиши, что видно: объекты, люди, обстановка, заметный текст на изображении. Коротко, 2-4 предложения, по-русски.";
+  const ctrl = new AbortController();
+  const t = setTimeout(() => ctrl.abort(), 60000);
+  try {
+    const r = await fetch(prov.base + "/chat/completions", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "Authorization": "Bearer " + vk },
+      body: JSON.stringify({
+        model: model,
+        max_tokens: 300,
+        temperature: 0.2,
+        messages: [{ role: "user", content: [
+          { type: "text", text: prompt },
+          { type: "image_url", image_url: { url: dataUrl } }
+        ]}]
+      }),
+      signal: ctrl.signal
+    });
+    clearTimeout(t);
+    if (!r.ok) return "";
+    const d = await r.json();
+    const c = d.choices && d.choices[0] && d.choices[0].message && d.choices[0].message.content;
+    return typeof c === "string" ? c.trim() : "";
+  } catch (e) {
+    clearTimeout(t);
+    return "";
+  }
+}
+
 async function visionModel(){
+  if (store.vkey) return "cloud";
+  if (window.capriVision){
+    const local = await window.capriVision.model();
+    if (local) return local;
+  }
   try {
     const ctrl = new AbortController();
     const t = setTimeout(() => ctrl.abort(), 2000);
@@ -770,7 +845,14 @@ async function visionModel(){
 
 async function describeImage(dataUrl, model, isVideo){
   const b64 = String(dataUrl).split(",")[1];
-  if (!b64) throw new Error("no image");
+  if (!b64) return "";
+  if (store.vkey){
+    return await cloudVision(dataUrl, isVideo);
+  }
+  if (window.capriVision){
+    const out = await window.capriVision.describe(dataUrl, isVideo);
+    return out || "";
+  }
   const prompt = (isVideo ? "Это кадр из видео. " : "") +
     "Опиши, что видно: объекты, люди, обстановка, заметный текст на изображении. Коротко, 2-4 предложения, по-русски.";
   const ctrl = new AbortController();
@@ -838,6 +920,9 @@ function openSettings(){
   $("key").value = store.key;
   $("model").value = ["deepseek-flash", "deepseek-v4-pro"].includes(store.model) ? store.model : "deepseek-flash";
   $("imgtoken").value = store.imgtoken;
+  $("vprov").value = VISION_PROVIDERS[store.vprov] ? store.vprov : "proxyapi";
+  $("vkey").value = store.vkey;
+  $("vmodel").value = store.vmodel;
   $("ttsOn").checked = store.tts === "1";
   $("fx").value = store.fx;
   $("fxVal").textContent = Number(store.fx).toFixed(1);
@@ -849,6 +934,9 @@ $("save").onclick = () => {
   store.key = $("key").value.trim();
   store.model = $("model").value;
   store.imgtoken = $("imgtoken").value.trim();
+  store.vprov = $("vprov").value;
+  store.vkey = $("vkey").value.trim();
+  store.vmodel = $("vmodel").value.trim();
   store.tts = $("ttsOn").checked ? "1" : "0";
   store.fx = parseFloat($("fx").value) || 0;
   dlg.close();
