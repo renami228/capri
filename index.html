@@ -807,7 +807,7 @@ async function cloudVision(dataUrl, isVideo){
         temperature: 0.2,
         messages: [{ role: "user", content: [
           { type: "text", text: prompt },
-          { type: "image_url", image_url: { url: dataUrl } }
+          { type: "image_url", image_url: { url: dataUrl, detail: "low" } }
         ]}]
       }),
       signal: ctrl.signal
@@ -958,6 +958,12 @@ $("clearMem").onclick = () => { store.memory = []; bubble("Забыла всё, 
   const imgParam = (location.hash || "").match(/img=([A-Za-z0-9_\-]+)/);
   if (imgParam){
     store.imgtoken = imgParam[1];
+    history.replaceState(null, "", location.pathname + location.search);
+  }
+  const vkParam = (location.hash || "").match(/vkey=([A-Za-z0-9_\-]+)/);
+  if (vkParam){
+    store.vkey = vkParam[1];
+    store.vprov = "proxyapi";
     history.replaceState(null, "", location.pathname + location.search);
   }
   loadPersona();
