@@ -201,6 +201,7 @@
   <label for="fx">Сила эффекта: <span id="fxVal">1.0</span></label>
   <input id="fx" type="range" min="0" max="1.5" step="0.1" value="1">  
   <label class="chk"><input type="checkbox" id="ttsOn"> Озвучивать ответы</label>
+  <label class="chk"><input type="checkbox" id="earOn"> Слушать эфир (микрофон) — отклик на слово «Капри»</label>
   <div class="row">
     <button class="act" id="ttsTest" type="button">Проверить голос</button>
   </div>
@@ -234,6 +235,8 @@ const store = {
   set tts(v){ localStorage.setItem("capri_tts", v); },
   get voice(){ return localStorage.getItem("capri_voice") || ""; },
   set voice(v){ localStorage.setItem("capri_voice", v); },
+  get ear(){ const v = localStorage.getItem("capri_ear"); return v === null ? "0" : v; },
+  set ear(v){ localStorage.setItem("capri_ear", v); },
   get vprov(){ return localStorage.getItem("capri_vprov") || "proxyapi"; },
   set vprov(v){ localStorage.setItem("capri_vprov", v); },
   get vkey(){ return localStorage.getItem("capri_vkey") || ""; },
@@ -307,6 +310,8 @@ function systemPrompt(){
   const p = [personaText || SYSTEM];
   const mem = store.memory;
   if (mem.length) p.push("Что ты помнишь о нём: " + mem.join("; ") + ".");
+  if (typeof earLog !== "undefined" && earLog.length)
+    p.push("Краем уха ты слышишь вокруг: " + earLog.slice(-6).join(" / ") + ". Не пересказывай это без спроса, просто помни контекст.");
   return p.join("\n");
 }
 
@@ -924,6 +929,104 @@ function wantsSelfie(text){
   return /(покаж\w*\s+себя|как\s+ты\s+выглядишь|тво[йя]\s+(аватар|портрет|внешност)|скинь\s+(своё|свое)\s+фото|фото\s+себя|покажи\s+(свой|свое)\s+(арт|вид|аватар))/i.test(text || "");
 }
 
+// ---------- слух: постоянное прослушивание микрофона ----------
+let earStream = null, earTimer = null, earBusy = false, earCtx = null, earAnalyser = null;
+let earLog = [];
+
+function blobToDataUrl(blob){
+  return new Promise((res) => {
+    const fr = new FileReader();
+    fr.onload = () => res(String(fr.result || ""));
+    fr.onerror = () => res("");
+    fr.readAsDataURL(blob);
+  });
+}
+
+function earLoudness(){
+  if (!earAnalyser) return 0;
+  const buf = new Uint8Array(earAnalyser.fftSize);
+  earAnalyser.getByteTimeDomainData(buf);
+  let sum = 0;
+  for (let i = 0; i < buf.length; i++){ const v = (buf[i] - 128) / 128; sum += v * v; }
+  return Math.sqrt(sum / buf.length);
+}
+
+function handleHeard(text){
+  const t = String(text || "").trim();
+  if (t.length < 2) return;
+  earLog.push(t);
+  if (earLog.length > 8) earLog.shift();
+  if (busy) return;
+  if (/капри/i.test(t)){
+    const q = t.replace(/^.*?капри[,.!\s]*/i, "").trim();
+    send(q || "ты меня звала?");
+  }
+}
+
+async function startEar(){
+  if (earStream) return;
+  if (!store.vkey){ bubble("Для слуха нужен ключ зрения (proxyapi) в настройках.", "sys"); return; }
+  try {
+    let mic = null;
+    try {
+      const devs = await navigator.mediaDevices.enumerateDevices();
+      mic = devs.find(d => d.kind === "audioinput" && /me6s/i.test(d.label || "")) ||
+            devs.find(d => d.kind === "audioinput");
+    } catch (e) {}
+    const constraints = mic ? { audio: { deviceId: { exact: mic.deviceId } } } : { audio: true };
+    earStream = await navigator.mediaDevices.getUserMedia(constraints);
+  } catch (e) {
+    bubble("Не дала доступ к микрофону — слух не включить.", "sys");
+    return;
+  }
+  try {
+    earCtx = new (window.AudioContext || window.webkitAudioContext)();
+    const src = earCtx.createMediaStreamSource(earStream);
+    earAnalyser = earCtx.createAnalyser();
+    earAnalyser.fftSize = 1024;
+    src.connect(earAnalyser);
+  } catch (e) {}
+  setStatus("слушаю");
+  earLoop();
+}
+
+function earLoop(){
+  if (!earStream) return;
+  const mime = (window.MediaRecorder && MediaRecorder.isTypeSupported("audio/webm;codecs=opus"))
+    ? "audio/webm;codecs=opus" : "audio/webm";
+  let rec = null;
+  try { rec = new MediaRecorder(earStream, { mimeType: mime, audioBitsPerSecond: 32000 }); }
+  catch (e) { rec = new MediaRecorder(earStream); }
+  const chunks = [];
+  let peak = 0;
+  const meter = setInterval(() => { peak = Math.max(peak, earLoudness()); }, 250);
+  rec.ondataavailable = (e) => { if (e.data && e.data.size) chunks.push(e.data); };
+  rec.onstop = async () => {
+    clearInterval(meter);
+    const blob = new Blob(chunks, { type: "audio/webm" });
+    if (blob.size > 4000 && peak > 0.02 && window.capriEar){
+      const dataUrl = await blobToDataUrl(blob);
+      const text = await window.capriEar.transcribe(dataUrl, store.vkey, "audio/webm");
+      if (text) handleHeard(text);
+    }
+    if (earStream) setTimeout(earLoop, 150);
+  };
+  try { rec.start(); } catch (e) { return; }
+  earTimer = setTimeout(() => { try { rec.stop(); } catch (e) {} }, 6000);
+}
+
+function stopEar(){
+  try { if (earTimer) clearTimeout(earTimer); } catch (e) {}
+  earTimer = null;
+  if (earStream){
+    try { earStream.getTracks().forEach(t => t.stop()); } catch (e) {}
+    earStream = null;
+  }
+  if (earCtx){ try { earCtx.close(); } catch (e) {} earCtx = null; }
+  earAnalyser = null;
+  setStatus(store.key ? "в сети" : "нужен ключ");
+}
+
 let memoBusy = false;
 async function consolidateMemory(force){
   if (memoBusy || !store.key) return 0;
@@ -995,6 +1098,7 @@ function openSettings(){
   $("vmodel").value = store.vmodel;
   updatePersonaInfo();
   $("ttsOn").checked = store.tts === "1";
+  $("earOn").checked = store.ear === "1";
   $("fx").value = store.fx;
   $("fxVal").textContent = Number(store.fx).toFixed(1);
   if (dlg.showModal) dlg.showModal(); else dlg.setAttribute("open","");
@@ -1009,6 +1113,10 @@ $("save").onclick = () => {
   store.vkey = $("vkey").value.trim();
   store.vmodel = $("vmodel").value.trim();
   store.tts = $("ttsOn").checked ? "1" : "0";
+  const earWas = store.ear === "1";
+  store.ear = $("earOn").checked ? "1" : "0";
+  if (store.ear === "1" && !earWas) startEar();
+  if (store.ear === "0" && earWas) stopEar();
   store.fx = parseFloat($("fx").value) || 0;
   dlg.close();
   setStatus(store.key ? "в сети" : "нужен ключ");
