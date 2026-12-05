@@ -453,6 +453,7 @@ async function send(raw){
 
   if (IMAGE_RE.test(text)){ makeImage(text); return; }
 
+  const askedSelfie = wantsSelfie(text);
   bubble(text, "me");
   if (!store.key){
     bubble("Нет ключа. Нажми ⚙ и вставь ключ DeepSeek.", "sys");
@@ -479,11 +480,14 @@ async function send(raw){
       throw new Error(map[r.status] || ("Сервер ответил ошибкой " + r.status));
     }
     const data = await r.json();
-    const answer = clean(data.choices?.[0]?.message?.content || "");
-    if (!answer) throw new Error("Пустой ответ, спроси ещё раз.");
+    const rawAnswer = clean(data.choices?.[0]?.message?.content || "");
+    if (!rawAnswer) throw new Error("Пустой ответ, спроси ещё раз.");
+    const withSelfie = /#selfie\b/i.test(rawAnswer);
+    const answer = rawAnswer.replace(/#selfie\b/gi, "").replace(/\s{2,}/g, " ").trim() || "Вот. Не засматривайся.";
     history.push({role:"assistant", content:answer});
     store.history = history;
     bubble(answer, "her");
+    if (withSelfie || askedSelfie) showSelfie();
     speak(answer);
   } catch(e){
     bubble(e.message || "Нет связи с моделью.", "sys");
@@ -539,6 +543,22 @@ async function makeImage(text){
     box.className = "msg sys";
     box.textContent = "Не получилось нарисовать, попробуй ещё раз.";
   };
+}
+
+function showSelfie(){
+  const box = document.createElement("div");
+  box.className = "msg her pic";
+  const img = new Image();
+  img.alt = "Капри";
+  img.src = "self.png";
+  img.onclick = () => window.open("self.png", "_blank");
+  box.appendChild(img);
+  chat.appendChild(box);
+  chat.scrollTop = chat.scrollHeight;
+}
+
+function wantsSelfie(text){
+  return /(покаж\w*\s+себя|как\s+ты\s+выглядишь|тво[йя]\s+(аватар|портрет|внешност)|скинь\s+(своё|свое)\s+фото|фото\s+себя|покажи\s+(свой|свое)\s+(арт|вид|аватар))/i.test(text || "");
 }
 
 function memoryCommand(text){
