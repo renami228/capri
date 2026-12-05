@@ -618,10 +618,19 @@ async function send(raw){
   $("text").value = "";
 
   let attach = null;
+  let visionText = "";
   if (pending){
     attach = pending;
     mediaBubble(attach, true);
     clearAttachment();
+    if (attach.thumb && /^(image|video)\//.test(attach.kind === "video" ? "video/" : "image/")){
+      const vm = await visionModel();
+      if (vm){
+        setStatus("смотрит");
+        try { visionText = await describeImage(attach.thumb, vm, attach.kind === "video"); } catch (e) {}
+        setStatus("в сети");
+      }
+    }
     if (!text){
       if (!store.key){ bubble("Нет ключа. Нажми ⚙ и вставь ключ DeepSeek.", "sys"); openSettings(); return; }
       busy = true; setStatus("смотрит");
@@ -632,7 +641,7 @@ async function send(raw){
           body: JSON.stringify({
             model: store.model, stream:false, temperature:0.8, max_tokens:300,
             messages: [{role:"system", content:systemPrompt()},
-                       {role:"user", content: attachNote(attach) + " Скажи коротко, что думаешь про этот файл."}]
+                       {role:"user", content: attachNote(attach, visionText) + " Скажи коротко, что думаешь про этот файл."}]
           })
         });
         const d = await r.json();
@@ -660,7 +669,7 @@ async function send(raw){
 
   busy = true; setStatus("думает");
   const history = store.history;
-  history.push({role:"user", content: (attach ? attachNote(attach) + " " : "") + text});
+  history.push({role:"user", content: (attach ? attachNote(attach, visionText) + " " : "") + text});
 
   try {
     const r = await fetch(API_BASE + "/chat/completions", {
@@ -742,12 +751,49 @@ async function makeImage(text){
   };
 }
 
-function attachNote(a){
+const VISION_URL = "http://127.0.0.1:11434";
+
+async function visionModel(){
+  try {
+    const ctrl = new AbortController();
+    const t = setTimeout(() => ctrl.abort(), 2000);
+    const r = await fetch(VISION_URL + "/api/tags", { signal: ctrl.signal });
+    clearTimeout(t);
+    if (!r.ok) return null;
+    const d = await r.json();
+    const names = (d.models || []).map(m => m.name || "");
+    return names.find(n => /qwen2\.5vl|qwen2-vl|llava|moondream|granite.*vision|minicpm-v/i.test(n)) || null;
+  } catch (e) {
+    return null;
+  }
+}
+
+async function describeImage(dataUrl, model, isVideo){
+  const b64 = String(dataUrl).split(",")[1];
+  if (!b64) throw new Error("no image");
+  const prompt = (isVideo ? "Это кадр из видео. " : "") +
+    "Опиши, что видно: объекты, люди, обстановка, заметный текст на изображении. Коротко, 2-4 предложения, по-русски.";
+  const ctrl = new AbortController();
+  const t = setTimeout(() => ctrl.abort(), 180000);
+  const r = await fetch(VISION_URL + "/api/generate", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ model: model, prompt: prompt, images: [b64], stream: false }),
+    signal: ctrl.signal
+  });
+  clearTimeout(t);
+  if (!r.ok) throw new Error("vision " + r.status);
+  const d = await r.json();
+  return (d.response || "").trim();
+}
+
+function attachNote(a, vision){
   const kind = a.kind === "video" ? "видео" : "фото";
   let note = "[пользователь прислал " + kind + ": " + a.name + ", " + humanSize(a.size);
   if (a.dims) note += ", " + a.dims;
   if (a.dur) note += ", " + a.dur;
   note += "]";
+  if (vision) note += " На " + (a.kind === "video" ? "кадре из видео" : "изображении") + ": " + vision;
   return note;
 }
 
