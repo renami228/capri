@@ -1173,6 +1173,7 @@ $("clearMem").onclick = () => { store.memory = []; bubble("Забыла всё, 
     history.replaceState(null, "", location.pathname + location.search);
   }
   loadPersona();
+  if (store.ear === "1" && window.capriEar) setTimeout(startEar, 1500);
   const saved = store.history;
   if (saved.length){
     saved.forEach(m => bubble(m.content, m.role === "user" ? "me" : "her"));
