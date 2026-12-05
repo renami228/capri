@@ -211,7 +211,9 @@
   </div>
   <div class="row">
     <button class="act" id="memoNow" type="button">Запомнить важное</button>
+    <button class="act" id="personaReload" type="button">Обновить характер</button>
   </div>
+  <div class="hint" id="personaInfo"></div>
   <div class="row">
     <button class="act danger" id="clearHist">Очистить чат</button>
     <button class="act danger" id="clearMem">Забыть обо мне</button>
@@ -262,16 +264,27 @@ const SYSTEM = `Ты — Капри, дерзкая цифровая девчо�
 - Ты в телефоне: команд с компьютером у тебя нет, не обещай открыть программу.
 - Рассуждения не показывай, сразу готовый ответ.`;
 
-// характер берётся из persona.md в репозитории; если файл недоступен — встроенный
+// характер берётся из persona.md: сначала свой файл, потом сайт, потом файл на диске (ПК)
 let personaText = "";
+const PERSONA_REMOTE = "https://renami228.github.io/capri/persona.md";
 async function loadPersona(){
-  try {
-    const r = await fetch("persona.md", {cache: "no-store"});
-    if (r.ok){
-      const t = (await r.text()).trim();
-      if (t.length > 50) personaText = t;
-    }
-  } catch(e){ /* остаёмся на встроенном характере */ }
+  const sources = [
+    async () => {
+      const r = await fetch("persona.md", {cache: "no-store"});
+      return r.ok ? await r.text() : "";
+    },
+    async () => {
+      const r = await fetch(PERSONA_REMOTE + "?t=" + Date.now(), {cache: "no-store"});
+      return r.ok ? await r.text() : "";
+    },
+    async () => (window.capriPersona ? await window.capriPersona.read() : "")
+  ];
+  for (const get of sources){
+    try {
+      const t = String(await get() || "").trim();
+      if (t.length > 50){ personaText = t; return; }
+    } catch(e){}
+  }
 }
 
 const $ = id => document.getElementById(id);
@@ -980,6 +993,7 @@ function openSettings(){
   $("vprov").value = VISION_PROVIDERS[store.vprov] ? store.vprov : "proxyapi";
   $("vkey").value = store.vkey;
   $("vmodel").value = store.vmodel;
+  updatePersonaInfo();
   $("ttsOn").checked = store.tts === "1";
   $("fx").value = store.fx;
   $("fxVal").textContent = Number(store.fx).toFixed(1);
@@ -1006,6 +1020,24 @@ $("ttsTest").onclick = () => {
   store.tts = "1";
   store.fx = parseFloat($("fx").value) || 0;
   speak("Привет. Это Капри. Если ты меня слышишь, всё работает.");
+};
+function updatePersonaInfo(){
+  const el = $("personaInfo");
+  if (!el) return;
+  el.textContent = personaText
+    ? ("Характер загружен: " + personaText.length + " символов.")
+    : "Характер: встроенный короткий (persona.md не загрузился).";
+}
+$("personaReload").onclick = async () => {
+  const btn = $("personaReload");
+  btn.disabled = true;
+  btn.textContent = "Тяну…";
+  personaText = "";
+  await loadPersona();
+  updatePersonaInfo();
+  btn.disabled = false;
+  btn.textContent = "Обновить характер";
+  bubble(personaText ? ("Характер обновлён, " + personaText.length + " символов.") : "Не смогла достать характер, остаюсь на коротком.", "sys");
 };
 $("memoNow").onclick = async () => {
   const btn = $("memoNow");
