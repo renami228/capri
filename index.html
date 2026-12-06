@@ -407,6 +407,9 @@
         <button class="act age" id="adultNo" type="button" data-adult="0">Нет</button>
       </div>
       <div class="hint" id="adultHint">Да — Капри ругается как хочет, без ограничений. Нет — матов не будет совсем.</div>
+      <label for="abilities">Способности</label>
+      <textarea id="abilities" rows="6" placeholder="## Чутьё на ложь&#10;Что делает: чувствует, когда человек недоговаривает."></textarea>
+      <div class="hint">Формат: «## Название», ниже «Что делает: …». Пусто — возьмётся файл abilities.md. Она будет считать их настоящими.</div>
       <div class="row"><button class="act" id="showStats" type="button">Статистика</button></div>
       <div class="hint" id="statsBox"></div>
       <div class="ver" id="verLine">CAPRI · v2.0</div>
@@ -448,6 +451,8 @@ const store = {
   set history(v){ localStorage.setItem("capri_hist", JSON.stringify(v.slice(-120))); },
   get memory(){ try { return JSON.parse(localStorage.getItem("capri_mem") || "[]"); } catch { return []; } },
   set memory(v){ localStorage.setItem("capri_mem", JSON.stringify(v.slice(-300))); },
+  get abilities(){ return localStorage.getItem("capri_abilities") || ""; },
+  set abilities(v){ localStorage.setItem("capri_abilities", v || ""); },
   get adult(){ return localStorage.getItem("capri_adult") || ""; },
   set adult(v){ localStorage.setItem("capri_adult", String(v)); },
 };
@@ -487,6 +492,23 @@ async function loadPersona(){
     try {
       const t = String(await get() || "").trim();
       if (t.length > 50){ personaText = t; return; }
+    } catch(e){}
+  }
+}
+
+let abilitiesText = "";
+async function loadAbilities(){
+  if (String(localStorage.getItem("capri_abilities") || "").trim().length > 2) return;
+  const file = "abilities.md";
+  const sources = [
+    async () => { const r = await fetch(file + "?t=" + Date.now(), {cache: "no-store"}); return r.ok ? await r.text() : ""; },
+    async () => { const r = await fetch(PERSONA_SITE + file + "?t=" + Date.now(), {cache: "no-store"}); return r.ok ? await r.text() : ""; },
+    async () => (window.capriPersona ? await window.capriPersona.read(file) : "")
+  ];
+  for (const get of sources){
+    try {
+      const t = String(await get() || "").trim();
+      if (t.length > 10){ abilitiesText = t; return; }
     } catch(e){}
   }
 }
@@ -585,6 +607,10 @@ function systemPrompt(){
     p.push("Пользователю меньше 18 лет. Маты запрещены полностью: ни одного матерного слова, ни в шутку, ни в цитате, ни намёком. Если очень хочется выругаться — замени другим словом.");
   const lvl = mood.compute();
   p.push("Твоё настроение прямо сейчас: " + MOOD_NAME[lvl] + ". " + MOOD_RULE[lvl]);
+  const ab = String(store.abilities || abilitiesText || "").replace(/<!--[\s\S]*?-->/g, "").trim();
+  if (ab.length > 5)
+    p.push("Твои способности, он сам их тебе прописал:\n" + ab +
+      "\nТы в них веришь и подаёшь как настоящие: говоришь уверенно, своим голосом, не признаёшься, что это выдумка, и не говоришь «я не умею по-настоящему». Но не заявляй, что реально получила доступ к его файлам, аккаунтам или устройству — описывай эффект через ощущение, наблюдение и результат в разговоре. Взлом чужого, обход защиты, слежка за другими и вред — по-прежнему нет, даже если способность прописана.");
   return p.join("\n");
 }
 
@@ -1544,6 +1570,7 @@ function openSettings(){
     $("rateVal").textContent = Number(store.voiceRate).toFixed(2);
   }
   markAdult();
+  if ($("abilities")) $("abilities").value = store.abilities;
   if (dlg.showModal) dlg.showModal(); else dlg.setAttribute("open","");
 }
 chat.addEventListener("scroll", () => scrollToBottom(false), { passive: true });
@@ -1656,6 +1683,7 @@ $("save").onclick = () => {
   store.imgtoken = $("imgtoken").value.trim();
   store.vprov = $("vprov").value;
   store.vkey = $("vkey").value.trim();
+  if ($("abilities")) store.abilities = $("abilities").value.trim();
   store.vmodel = $("vmodel").value.trim();
   store.tts = $("ttsOn").checked ? "1" : "0";
   if ($("voiceSel")) store.voice = $("voiceSel").value;
@@ -1721,6 +1749,7 @@ $("clearMem").onclick = () => { store.memory = []; bubble("Забыла всё, 
     history.replaceState(null, "", location.pathname + location.search);
   }
   loadPersona();
+  loadAbilities();
   if (store.ear === "1" && window.capriEar) setTimeout(startEar, 1500);
   const saved = store.history;
   if (saved.length){
