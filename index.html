@@ -470,18 +470,20 @@ const SYSTEM = `Ты — Капри, дерзкая цифровая девчо�
 
 // характер берётся из persona.md: сначала свой файл, потом сайт, потом файл на диске (ПК)
 let personaText = "";
-const PERSONA_REMOTE = "https://renami228.github.io/capri/persona.md";
+const PERSONA_SITE = "https://renami228.github.io/capri/";
+function personaFile(){ return localStorage.getItem("capri_adult") === "1" ? "persona18.md" : "persona.md"; }
 async function loadPersona(){
+  const file = personaFile();
   const sources = [
     async () => {
-      const r = await fetch("persona.md", {cache: "no-store"});
+      const r = await fetch(file, {cache: "no-store"});
       return r.ok ? await r.text() : "";
     },
     async () => {
-      const r = await fetch(PERSONA_REMOTE + "?t=" + Date.now(), {cache: "no-store"});
+      const r = await fetch(PERSONA_SITE + file + "?t=" + Date.now(), {cache: "no-store"});
       return r.ok ? await r.text() : "";
     },
-    async () => (window.capriPersona ? await window.capriPersona.read() : "")
+    async () => (window.capriPersona ? await window.capriPersona.read(file) : "")
   ];
   for (const get of sources){
     try {
@@ -1572,6 +1574,7 @@ function setAdult(v){
     ? "18+ включено: Капри ругается как хочет, без ограничений."
     : "18+ выключено: матов в её речи не будет.";
   try { toast(v === "1" ? "Включил 18+" : "Выключил 18+, матов не будет"); } catch (e) {}
+  try { loadPersona().then(updatePersonaInfo); } catch (e) {}
 }
 
 $("adultYes").onclick = () => setAdult("1");
