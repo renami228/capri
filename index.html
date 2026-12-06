@@ -403,6 +403,12 @@
       <div class="hint" id="personaInfo"></div>
       <div class="row"><button class="act" id="personaReload" type="button">Обновить характер</button></div>
       <div class="hint">Капри живёт на сайте, в приложении на телефоне и на ПК. Характер один — файл persona.md.</div>
+      <label>Тебе есть 18 лет?</label>
+      <div class="row">
+        <button class="act age" id="adultYes" type="button" data-adult="1">Да</button>
+        <button class="act age" id="adultNo" type="button" data-adult="0">Нет</button>
+      </div>
+      <div class="hint" id="adultHint">Да — Капри ругается как хочет, без ограничений. Нет — матов не будет совсем.</div>
       <div class="row"><button class="act" id="showStats" type="button">Статистика</button></div>
       <div class="hint" id="statsBox"></div>
       <div class="ver" id="verLine">CAPRI · v2.0</div>
@@ -444,6 +450,8 @@ const store = {
   set history(v){ localStorage.setItem("capri_hist", JSON.stringify(v.slice(-120))); },
   get memory(){ try { return JSON.parse(localStorage.getItem("capri_mem") || "[]"); } catch { return []; } },
   set memory(v){ localStorage.setItem("capri_mem", JSON.stringify(v.slice(-300))); },
+  get adult(){ return localStorage.getItem("capri_adult") || ""; },
+  set adult(v){ localStorage.setItem("capri_adult", String(v)); },
 };
 
 const SYSTEM = `Ты — Капри, дерзкая цифровая девчонка, которая живёт в телефоне пользователя.
@@ -505,6 +513,10 @@ function systemPrompt(){
   if (mem.length) p.push("Что ты помнишь о нём: " + mem.join("; ") + ".");
   if (typeof earLog !== "undefined" && earLog.length)
     p.push("Краем уха ты слышишь вокруг: " + earLog.slice(-6).join(" / ") + ". Не пересказывай это без спроса, просто помни контекст.");
+  if (store.adult === "1")
+    p.push("Пользователь подтвердил, что ему 18 лет или больше. Маты разрешены без ограничений: ругайся так, как тебе свойственно, не смягчай слова и не заменяй звёздочками. Шутки могут быть жёсткими и взрослыми.");
+  else
+    p.push("Пользователю меньше 18 лет. Маты запрещены полностью: ни одного матерного слова, ни в шутку, ни в цитате, ни намёком. Если очень хочется выругаться — замени другим словом.");
   return p.join("\n");
 }
 
@@ -1461,6 +1473,7 @@ function openSettings(){
     $("voiceRate").value = store.voiceRate;
     $("rateVal").textContent = Number(store.voiceRate).toFixed(2);
   }
+  markAdult();
   if (dlg.showModal) dlg.showModal(); else dlg.setAttribute("open","");
 }
 chat.addEventListener("scroll", () => scrollToBottom(false), { passive: true });
@@ -1542,6 +1555,27 @@ function fillVoiceList(){
     sel.appendChild(o);
   });
 }
+
+function markAdult(){
+  const v = store.adult;
+  document.querySelectorAll(".age").forEach((b) => {
+    b.classList.toggle("primary", b.dataset.adult === v);
+    b.classList.toggle("act", true);
+  });
+}
+
+function setAdult(v){
+  store.adult = String(v);
+  markAdult();
+  const hint = $("adultHint");
+  if (hint) hint.textContent = v === "1"
+    ? "18+ включено: Капри ругается как хочет, без ограничений."
+    : "18+ выключено: матов в её речи не будет.";
+  try { toast(v === "1" ? "Включил 18+" : "Выключил 18+, матов не будет"); } catch (e) {}
+}
+
+$("adultYes").onclick = () => setAdult("1");
+$("adultNo").onclick = () => setAdult("0");
 
 $("openSettings").onclick = openSettings;
 $("close").onclick = () => dlg.close();
