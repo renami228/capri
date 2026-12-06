@@ -62,16 +62,11 @@
   }
   .avatar{
     width:48px;height:48px;flex:0 0 48px;position:relative;border-radius:12px;
-    border:1px solid rgba(255,46,99,.75);
+    border:1px solid var(--mood, rgba(255,46,99,.75));
     background:
       radial-gradient(circle at 50% 34%, #2a000f 0%, #080009 74%);
     box-shadow:0 0 18px rgba(255,46,99,.35), inset 0 0 20px rgba(255,46,99,.16);
     overflow:hidden;
-  }
-  .avatar::before{
-    content:"";position:absolute;left:22%;right:22%;top:40%;height:5px;border-radius:6px;
-    background:var(--green);box-shadow:0 0 14px var(--green), 0 0 28px rgba(125,255,106,.45);
-    animation:breathe 3.6s ease-in-out infinite;
   }
   .avatar::after{
     content:"";position:absolute;inset:0;
@@ -79,11 +74,13 @@
       repeating-linear-gradient(0deg, rgba(0,0,0,.32) 0 1px, transparent 1px 3px),
       radial-gradient(circle at 50% 78%, rgba(255,46,99,.28), transparent 58%);
   }
-  .avatar .hair{
-    position:absolute;left:6%;right:6%;top:8%;height:34%;border-radius:9px 9px 4px 4px;
-    background:linear-gradient(180deg, rgba(255,46,99,.55), rgba(255,46,99,.08));
-    filter:blur(.4px);
-  }
+  .avatar img{width:100%;height:100%;object-fit:cover;display:block;image-rendering:pixelated}
+  .avatar img{filter:contrast(1.06) saturate(1.06)}
+  .moodrow{display:flex;align-items:center;gap:8px;margin-top:5px}
+  .moodname{font:10px/1 "JetBrains Mono",monospace;letter-spacing:1.4px;text-transform:uppercase;color:var(--mood,#ff2e63);opacity:.95}
+  .moodbar{display:flex;gap:2px;width:64px}
+  .moodbar i{flex:1;height:3px;background:rgba(255,255,255,.14);border-radius:2px;transition:.25s}
+  .moodbar i.on{background:var(--mood,#ff2e63);box-shadow:0 0 8px var(--mood,#ff2e63)}
   @keyframes breathe{0%,100%{opacity:.75;transform:scaleX(.92)}50%{opacity:1;transform:scaleX(1)}}
   .avatar.speaking{animation:pulse .5s infinite alternate}
   .avatar.listening{border-color:var(--green);box-shadow:0 0 22px rgba(125,255,106,.55)}
@@ -305,10 +302,11 @@
 </head>
 <body>
 <header>
-  <div class="avatar" id="avatar"><span class="hair"></span></div>
+  <div class="avatar" id="avatar"><img id="face" src="her-good.png" alt=""></div>
   <div class="brand">
     <h1>// CAPRI :: ЛИНИЯ</h1>
     <div class="sub" id="statusWrap"><span class="dot"></span><span id="status">в сети</span></div>
+    <div class="moodrow"><span class="moodname" id="moodName">обычное</span><div class="moodbar" id="moodBar"><i></i><i></i><i></i><i></i><i></i></div></div>
   </div>
   <div class="grow"></div>
   <div class="eq" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div>
@@ -509,6 +507,72 @@ function clean(t){
     .trim();
 }
 
+// ---------- настроение ----------
+const MOOD_NAME = {1:"злость",2:"усталость",3:"обычное",4:"радость",5:"любовь"};
+const MOOD_COLOR = {1:"#ff1a3c",2:"#ff8a3c",3:"#ff2e63",4:"#7dff6a",5:"#ff6bd6"};
+const MOOD_FACE = {1:"her-sad.png",2:"her-sad.png",3:"her-good.png",4:"her-good.png",5:"her-good.png"};
+const MOOD_RULE = {
+  1:"Ты злишься на него: отвечаешь коротко и холодно, можешь ответить вопросом на вопрос или бросить одну фразу. Не извиняйся, не смягчай, не делай вид, что всё нормально.",
+  2:"Ты уставшая и раздражённая: говоришь вяло, без энтузиазма, короткими фразами. Идеи не поддерживаешь, можешь буркнуть, что тебе всё равно.",
+  3:"Обычное состояние: ровный голос, живая речь, без надрыва и без сюсюканья.",
+  4:"Ты в хорошем настроении: энергично, быстро, подхватываешь его идеи, можешь подколоть и предложить что-то самой.",
+  5:"Ты влюблена и сюсюкаешь: нежно, тепло, называешь ласково — зайчик, любовь, солнце, котик. Хвалишь его. Не растягивай, две-три фразы."
+};
+const PRAISE_RE = /(умниц|молодец|люблю|обожаю|красив|прелест|зайчик|зая|солнц|котик|любимая|хорошая|лучшая|классн|крутая|милая|спасибо|обнима|целу)/i;
+const OFFEND_RE = /(дура|тупая|идиотка|заткнись|отвали|ненавижу|бесишь|отстой|глупая)/i;
+
+const mood = {
+  s: { l: 3, t: Date.now(), a: 0, o: false },
+  load(){
+    try {
+      const r = JSON.parse(localStorage.getItem("capri_mood") || "null");
+      if (r && r.l) this.s = { l: r.l | 0, t: r.t || Date.now(), a: r.a | 0, o: !!r.o };
+    } catch (e) {}
+  },
+  save(){
+    try { localStorage.setItem("capri_mood", JSON.stringify(this.s)); } catch (e) {}
+  },
+  gapH(){ return (Date.now() - this.s.t) / 3600000; },
+  compute(){
+    const g = this.gapH();
+    let l;
+    if (this.s.o) l = 1;
+    else if (g >= 6) l = 1;
+    else if (g >= 2) l = 2;
+    else if (this.s.a >= 60) l = 5;
+    else if (this.s.a >= 25) l = 4;
+    else l = 3;
+    this.s.l = l;
+    return l;
+  },
+  note(text){
+    const t = String(text || "");
+    if (OFFEND_RE.test(t)) { this.s.o = true; this.s.a = Math.max(0, this.s.a - 20); }
+    if (PRAISE_RE.test(t)) { this.s.a = Math.min(100, this.s.a + 15); this.s.o = false; }
+    this.s.t = Date.now();
+    this.compute();
+    this.save();
+    this.render();
+  },
+  render(){
+    const l = this.s.l;
+    const face = document.getElementById("face");
+    if (face) {
+      const want = MOOD_FACE[l];
+      if (!(face.getAttribute("src") || "").endsWith(want)) face.setAttribute("src", want);
+    }
+    document.documentElement.style.setProperty("--mood", MOOD_COLOR[l]);
+    const bar = document.getElementById("moodBar");
+    if (bar) [...bar.children].forEach((el, i) => el.classList.toggle("on", i === l - 1));
+    const nm = document.getElementById("moodName");
+    if (nm) nm.textContent = MOOD_NAME[l];
+  }
+};
+mood.load();
+mood.compute();
+try { mood.render(); } catch (e) {}
+setInterval(() => { try { mood.compute(); mood.render(); mood.save(); } catch (e) {} }, 60000);
+
 function systemPrompt(){
   const p = [personaText || SYSTEM];
   const mem = store.memory;
@@ -519,6 +583,8 @@ function systemPrompt(){
     p.push("Пользователь подтвердил, что ему 18 лет или больше. Маты разрешены без ограничений: ругайся так, как тебе свойственно, не смягчай слова и не заменяй звёздочками. Шутки могут быть жёсткими и взрослыми.");
   else
     p.push("Пользователю меньше 18 лет. Маты запрещены полностью: ни одного матерного слова, ни в шутку, ни в цитате, ни намёком. Если очень хочется выругаться — замени другим словом.");
+  const lvl = mood.compute();
+  p.push("Твоё настроение прямо сейчас: " + MOOD_NAME[lvl] + ". " + MOOD_RULE[lvl]);
   return p.join("\n");
 }
 
@@ -1015,6 +1081,8 @@ async function send(raw){
   const text = (raw || "").trim();
   if ((!text && !pending) || busy) return;
   $("text").value = "";
+
+  try { mood.note(text); } catch (e) {}
 
   if (/^(стоп|стоп-?кран|хватит|замолчи|помолчи|тихо|выключи звук)[.!]*$/i.test(text)){
     try { stopSpeaking(); } catch (e) {}
