@@ -1741,6 +1741,7 @@ async function send(raw){
     if (live) setBody(live, answer); else bubble(answer, "her");
     history.push({role:"assistant", content:answer});
     store.history = history;
+    if (history.length % 15 === 0) setTimeout(() => { try { summarizeMemory(); } catch (e) {} }, 1200);
     if (withSelfie || askedSelfie) showSelfie();
     speak(answer);
     if (store.history.length % 12 === 0) consolidateMemory(false);
