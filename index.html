@@ -75,6 +75,10 @@
       radial-gradient(circle at 50% 78%, rgba(255,46,99,.28), transparent 58%);
   }
   .avatar img{width:100%;height:100%;object-fit:cover;display:block;image-rendering:pixelated}
+  .avatar{transition:transform .12s ease-out, border-color .3s, box-shadow .3s;transform-style:preserve-3d}
+  .avatar.skin-neon img{filter:contrast(1.08) saturate(1.35) hue-rotate(-8deg) brightness(1.06)}
+  .avatar.skin-vhs img{filter:contrast(1.18) saturate(.85) sepia(.18)}
+  .avatar.skin-ice img{filter:contrast(1.05) saturate(1.1) hue-rotate(150deg)}
   .avatar img{filter:contrast(1.06) saturate(1.06)}
   .moodrow{display:flex;align-items:center;gap:8px;margin-top:5px}
   .moodname{font:10px/1 "JetBrains Mono",monospace;letter-spacing:1.4px;text-transform:uppercase;color:var(--mood,#ff2e63);opacity:.95}
@@ -348,6 +352,13 @@
       <label class="chk"><input type="checkbox" id="earOn"> Слушать эфир (микрофон) — отклик на слово «Капри»</label>
       <label for="voiceSel">Голос</label>
       <select id="voiceSel"><option value="">Системный по умолчанию</option></select>
+      <label for="skinSel">Скин аватара</label>
+      <select id="skinSel">
+        <option value="base">Обычный</option>
+        <option value="neon">Неон</option>
+        <option value="vhs">VHS</option>
+        <option value="ice">Лёд</option>
+      </select>
       <label for="fx">Сила эффекта: <span id="fxVal">1.0</span></label>
       <input id="fx" type="range" min="0" max="1.5" step="0.1" value="1">
       <label for="voiceRate">Скорость речи: <span id="rateVal">1.05</span></label>
@@ -388,8 +399,18 @@
       <div class="row">
         <button class="act" id="memoNow" type="button">Запомнить важное</button>
       </div>
+      <label for="keyMem">Ключевое — помнит всегда</label>
+      <textarea id="keyMem" rows="3" placeholder="Имя, работа, город, важные люди, чего нельзя забывать"></textarea>
+      <label for="profileBox">Профиль</label>
+      <textarea id="profileBox" rows="3" placeholder="Кто он, чем живёт, что любит и что бесит"></textarea>
+      <div class="row">
+        <button class="act" id="weekRecap" type="button">Итоги недели</button>
+        <button class="act" id="whyAnswer" type="button">Почему так ответила</button>
+      </div>
+      <div class="row"><button class="act" id="pushOn" type="button">Включить уведомления</button></div>
       <label>Что она о тебе помнит</label>
       <div class="memlist" id="memList"></div>
+      <div class="memlist" id="factsList"></div>
       <div class="hint" id="memEmpty" hidden>Пока пусто. Расскажи о себе — запишет сама.</div>
       <div class="row">
         <button class="act danger" id="clearHist" type="button">Очистить чат</button>
@@ -643,6 +664,14 @@ const mood = {
     if (bar) [...bar.children].forEach((el, i) => el.classList.toggle("on", i === l - 1));
     const nm = document.getElementById("moodName");
     if (nm) nm.textContent = MOOD_NAME[l];
+    try {
+      const key = "capri_moodhist";
+      const h = JSON.parse(localStorage.getItem(key) || "{}");
+      const day = new Date().toISOString().slice(0, 10);
+      h[day] = h[day] || {};
+      h[day][l] = (h[day][l] || 0) + 1;
+      localStorage.setItem(key, JSON.stringify(h));
+    } catch (e) {}
     if (bar) bar.title = "тепло " + this.s.a + " / раздражение " + this.s.i + " / тишина " + (this.gapH() < 1 ? Math.round(this.gapH() * 60) + " мин" : this.gapH().toFixed(1) + " ч");
   }
 };
@@ -650,6 +679,175 @@ mood.load();
 mood.compute();
 try { mood.render(); } catch (e) {}
 setInterval(() => { try { mood.compute(); mood.render(); mood.save(); } catch (e) {} }, 60000);
+
+// ---------- память ----------
+const FACTS_MAX = 300;
+
+function factsLoad(){ try { return JSON.parse(localStorage.getItem("capri_facts") || "[]"); } catch (e) { return []; } }
+function factsSave(list){ try { localStorage.setItem("capri_facts", JSON.stringify(list.slice(-FACTS_MAX))); } catch (e) {} }
+
+function addFact(text){
+  const t = String(text || "").trim();
+  if (t.length < 3) return;
+  const list = factsLoad();
+  if (list.some((x) => x.toLowerCase() === t.toLowerCase())) return;
+  list.push(t);
+  factsSave(list);
+  renderFacts();
+}
+
+function renderFacts(){
+  const box = document.getElementById("factsList");
+  if (!box) return;
+  const list = factsLoad();
+  box.innerHTML = "";
+  if (!list.length){
+    box.innerHTML = '<div class="hint">Пока пусто. Она запоминает по ходу разговора.</div>';
+    return;
+  }
+  list.slice(-25).reverse().forEach((f) => {
+    const row = document.createElement("div");
+    row.className = "memrow";
+    const span = document.createElement("span");
+    span.textContent = f;
+    const del = document.createElement("button");
+    del.textContent = "×";
+    del.onclick = () => {
+      const cur = factsLoad().filter((x) => x !== f);
+      factsSave(cur);
+      renderFacts();
+    };
+    row.appendChild(span);
+    row.appendChild(del);
+    box.appendChild(row);
+  });
+}
+
+const FACT_RES = [
+  [/меня зовут\s+([А-Яа-яЁёA-Za-z0-9_-]{2,20})/i, (m) => "Его зовут " + m[1]],
+  [/мне\s+(\d{1,2})\s*(?:лет|года|год)/i, (m) => "Ему " + m[1] + " лет"],
+  [/я\s+(?:работаю|учусь)\s+([^.,!?]{2,60})/i, (m) => "Работа или учёба: " + m[1].trim()],
+  [/я живу в\s+([^.,!?]{2,40})/i, (m) => "Живёт в " + m[1].trim()],
+  [/я люблю\s+([^.,!?]{2,60})/i, (m) => "Любит: " + m[1].trim()],
+  [/ненавижу\s+([^.,!?]{2,60})/i, (m) => "Ненавидит: " + m[1].trim()],
+  [/у меня есть\s+([^.,!?]{2,60})/i, (m) => "У него есть: " + m[1].trim()],
+  [/мо(?:я|й|его)\s+(собака|кошка|кот|пёс|жена|муж|девушка|парень|мама|папа|брат|сестра)/i, (m) => "Упоминает: " + m[1]]
+];
+
+function autoFact(text){
+  FACT_RES.forEach(([re, make]) => {
+    const m = String(text).match(re);
+    if (m) addFact(make(m));
+  });
+}
+
+async function summarizeMemory(){
+  const hist = store.history;
+  if (!hist || hist.length < 12) return;
+  const tail = hist.slice(-16).map((m) => (m.role === "user" ? "он: " : "ты: ") + String(m.content).slice(0, 200)).join("\n");
+  try {
+    const raw = await askModel({
+      model: store.model, temperature: 0.2, max_tokens: 220,
+      messages: [
+        { role: "system", content: "Ты вытаскиваешь факты о человеке из переписки. Пиши только факты, по одному на строку, без вступлений и без оценок. Максимум 5 строк." },
+        { role: "user", content: tail }
+      ]
+    });
+    String(raw || "").split("\n").map((x) => x.replace(/^[-–•\d.\s]+/, "").trim()).filter((x) => x.length > 3).slice(0, 5).forEach(addFact);
+  } catch (e) {}
+}
+
+// ---------- проактивность ----------
+const PROACTIVE = {
+  morning: ["Доброе. Ты проснулся или просто не спал?", "Утро. Кофе, потом люди.", "Просыпайся. День уже начался без твоего согласия."],
+  evening: ["Ну что, день пережит?", "Вечер. Что было хорошего?", "Сутки закрыты. Расскажи, что запомнилось."],
+  silent: ["Ты пропал. Я считаю.", "Эй. Я тут вообще-то.", "Долго. Я уже начала придумывать причины."],
+  gaming: ["Опять эта игра? Ладно, я посмотрю.", "Ты в неё играешь дольше, чем со мной говоришь.", "Ну хоть не один."]
+};
+
+function todayKey(tag){ const d = new Date(); return "capri_pro_" + tag + "_" + d.getFullYear() + "-" + (d.getMonth()+1) + "-" + d.getDate(); }
+function onceToday(tag){ const k = todayKey(tag); if (localStorage.getItem(k)) return false; localStorage.setItem(k, "1"); return true; }
+
+function pushNote(text){
+  try { if (window.Notification && Notification.permission === "granted") new Notification("Капри", { body: text }); } catch (e) {}
+}
+
+function sayProactive(text){
+  if (!text) return;
+  bubble(text, "her");
+  pushNote(text);
+}
+
+function proactiveTick(){
+  if (busy) return;
+  const now = new Date(), h = now.getHours();
+  const last = Number(localStorage.getItem("capri_last_user") || 0);
+  const idleH = last ? (Date.now() - last) / 3600000 : 0;
+
+  if (h >= 8 && h < 11 && idleH > 2 && onceToday("morning")){
+    sayProactive(PROACTIVE.morning[Math.floor(Math.random()*PROACTIVE.morning.length)]);
+  }
+  if (h >= 21 && h < 24 && onceToday("evening")){
+    sayProactive(PROACTIVE.evening[Math.floor(Math.random()*PROACTIVE.evening.length)]);
+  }
+  if (idleH >= 6 && onceToday("silent")){
+    sayProactive(PROACTIVE.silent[Math.floor(Math.random()*PROACTIVE.silent.length)]);
+  }
+
+  // напоминания из её же слов
+  try {
+    const rem = JSON.parse(localStorage.getItem("capri_reminders") || "[]");
+    const due = rem.filter((r) => r.at <= Date.now());
+    if (due.length){
+      due.forEach((r) => sayProactive("Напоминаю: " + r.text));
+      localStorage.setItem("capri_reminders", JSON.stringify(rem.filter((r) => r.at > Date.now())));
+    }
+  } catch (e) {}
+}
+
+function parseReminder(text){
+  const m = String(text).match(/напомни(?:ть)?(?:\s+мне)?\s+в\s+(\d{1,2})[:.](\d{2})\s+(.{2,120})/i);
+  if (m){
+    const d = new Date();
+    d.setHours(Number(m[1]), Number(m[2]), 0, 0);
+    if (d.getTime() < Date.now()) d.setDate(d.getDate() + 1);
+    const rem = JSON.parse(localStorage.getItem("capri_reminders") || "[]");
+    rem.push({ at: d.getTime(), text: m[3].trim() });
+    localStorage.setItem("capri_reminders", JSON.stringify(rem.slice(-50)));
+    return "Записала. " + m[1] + ":" + m[2] + " — " + m[3].trim();
+  }
+  const m2 = String(text).match(/напомни(?:ть)?(?:\s+мне)?\s+через\s+(\d{1,3})\s*мин\w*\s+(.{2,120})/i);
+  if (m2){
+    const rem = JSON.parse(localStorage.getItem("capri_reminders") || "[]");
+    rem.push({ at: Date.now() + Number(m2[1]) * 60000, text: m2[2].trim() });
+    localStorage.setItem("capri_reminders", JSON.stringify(rem.slice(-50)));
+    return "Через " + m2[1] + " минут. Не проспи.";
+  }
+  return null;
+}
+
+function setLastUser(ts){ try { localStorage.setItem("capri_last_user", String(ts || Date.now())); } catch (e) {} }
+
+// ---------- подруга ----------
+const FRIEND_SYS = "Ты Ника — подруга Капри. Ты спокойнее и добрее, говоришь коротко, по делу, без матов. Ты знаешь, что Капри живёт в этом чате, и относишься к ней как к младшей. Отвечай 1-2 фразами, по-русски, без markdown.";
+
+async function friendSay(userLine){
+  if (!store.key) return;
+  try {
+    const raw = await askModel({
+      model: store.model, temperature: 0.7, max_tokens: 160,
+      messages: [
+        { role: "system", content: FRIEND_SYS },
+        { role: "user", content: "Он только что сказал: " + String(userLine || "").slice(0, 300) + ". Ответь как подруга." }
+      ]
+    });
+    const t = clean(raw);
+    if (t) {
+      bubble("Ника: " + t, "her");
+      store.history = store.history.concat([{ role: "assistant", content: "Ника: " + t }]);
+    }
+  } catch (e) {}
+}
 
 // ---------- сеть ----------
 const WEB_RE = /(найди|поищи|погугли|что такое|кто такой|кто такая|новости|погода|курс|сколько стоит|посмотри в интернете|узнай про|расскажи что там)/i;
@@ -677,7 +875,7 @@ async function webLookup(q){
 // ---------- компьютер ----------
 async function runDeskActions(text){
   if (!window.capriDesk) return text;
-  const re = /\[\[(look|open|type|click|key|windows)(?::([^\]]*))?\]\]/gi;
+  const re = /\[\[(look|open|type|click|key|windows|clip|clipset|files|run|media)(?::([^\]]*))?\]\]/gi;
   const acts = [...String(text || "").matchAll(re)];
   if (!acts.length) return text;
 
@@ -712,6 +910,31 @@ async function runDeskActions(text){
       } else if (kind === "click" && arg){
         const [x, y] = arg.split(",").map(Number);
         await window.capriDesk.click(x, y);
+      } else if (kind === "clip"){
+        const c = await window.capriDesk.clip();
+        if (c && c.ok && c.text){
+          bubble("в буфере: " + c.text.slice(0, 200), "sys");
+          try { addFact("В буфере было: " + c.text.slice(0, 80)); } catch (e) {}
+        }
+      } else if (kind === "clipset" && arg){
+        await window.capriDesk.clip(arg);
+        bubble("скопировала в буфер.", "sys");
+      } else if (kind === "files" && arg){
+        const f = await window.capriDesk.files(arg);
+        const list = (f.items || []).slice(0, 8).map((x) => x.FullName || x).join("\n");
+        if (list) bubble("нашла:\n" + list, "sys");
+        else bubble("ничего не нашла по «" + arg + "».", "sys");
+      } else if (kind === "run" && arg){
+        const ok = confirm("Выполнить команду?\n\n" + arg);
+        if (ok){
+          const r = await window.capriDesk.run(arg);
+          const out = (r.out || r.err || "").slice(0, 400);
+          bubble("выполнила: " + arg + (out ? "\n" + out : ""), "sys");
+        } else {
+          bubble("отменила команду.", "sys");
+        }
+      } else if (kind === "media" && arg){
+        await window.capriDesk.media(arg);
       } else if (kind === "windows"){
         const w = await window.capriDesk.windows();
         const names = (w.items || []).slice(0, 8).map((i) => i.MainWindowTitle).join(" | ");
@@ -734,11 +957,17 @@ function systemPrompt(){
     p.push("Пользователю меньше 18 лет. Маты запрещены полностью: ни одного матерного слова, ни в шутку, ни в цитате, ни намёком. Если очень хочется выругаться — замени другим словом.");
   const lvl = mood.compute();
   p.push("Твоё настроение прямо сейчас: " + MOOD_NAME[lvl] + ". " + MOOD_RULE[lvl]);
+  const keys = String(localStorage.getItem("capri_keys") || "").trim();
+  if (keys) p.push("Ключевое, что нельзя забывать: " + keys);
+  const prof = String(localStorage.getItem("capri_profile") || "").trim();
+  if (prof) p.push("Профиль человека: " + prof);
+  const facts = factsLoad();
+  if (facts.length) p.push("Твои заметки о нём: " + facts.slice(-15).join("; ") + ".");
   const ab = String(store.abilities || abilitiesText || "").replace(/<!--[\s\S]*?-->/g, "").trim();
   if (ab.length > 5)
     p.push("Твои способности, он сам их тебе прописал:\n" + ab +
       "\nТы в них веришь и подаёшь как настоящие: говоришь уверенно, своим голосом, не признаёшься, что это выдумка, и не говоришь «я не умею по-настоящему». Но не заявляй, что реально получила доступ к его файлам, аккаунтам или устройству — описывай эффект через ощущение, наблюдение и результат в разговоре. Взлом чужого, обход защиты, слежка за другими и вред — по-прежнему нет, даже если способность прописана.");
-  p.push("У тебя есть сеть и компьютер. Нужен свежий факт — он уже подгружается в разговор, просто используй. Нужно посмотреть, что у него на экране — вставь [[look]]. Открыть сайт — [[open:https://адрес]]. Набрать текст — [[type:текст]]. Кликнуть — [[click:x,y]]. Список окон — [[windows]]. Метки не объясняй и не упоминай, они исчезают из сообщения. На телефоне компьютер недоступен — просто скажи об этом, без меток.");
+  p.push("У тебя есть сеть и компьютер. Нужен свежий факт — он уже подгружается в разговор, просто используй. Нужно посмотреть, что у него на экране — вставь [[look]]. Открыть сайт — [[open:https://адрес]]. Набрать текст — [[type:текст]]. Кликнуть — [[click:x,y]]. Список окон — [[windows]]. Прочитать буфер — [[clip]], положить туда — [[clipset:текст]]. Найти файл — [[files:*.pdf]] (по имени или маске). Выполнить команду — [[run:команда]] (он подтвердит). Музыка — [[media:play]], [[media:next]], [[media:prev]], [[media:mute]]. Метки не объясняй и не упоминай, они исчезают из сообщения. На телефоне компьютер недоступен — просто скажи об этом, без меток.");
   return p.join("\n");
 }
 
@@ -1050,16 +1279,74 @@ function speakSystem(text){
   });
 }
 
+// короткие звуки: вздох, смешок, «м-м»
+let sfxCtx = null;
+function sfx(kind){
+  try {
+    sfxCtx = sfxCtx || new (window.AudioContext || window.webkitAudioContext)();
+    const ctx = sfxCtx, now = ctx.currentTime;
+    const o = ctx.createOscillator(), g = ctx.createGain();
+    o.connect(g); g.connect(ctx.destination);
+
+    if (kind === "sigh"){
+      o.type = "sine"; o.frequency.setValueAtTime(320, now);
+      o.frequency.exponentialRampToValueAtTime(140, now + 0.45);
+      g.gain.setValueAtTime(0.0001, now);
+      g.gain.exponentialRampToValueAtTime(0.12, now + 0.06);
+      g.gain.exponentialRampToValueAtTime(0.0001, now + 0.5);
+      o.start(now); o.stop(now + 0.55);
+    } else if (kind === "giggle"){
+      o.type = "triangle";
+      [0, 0.09, 0.18].forEach((t, i) => {
+        o.frequency.setValueAtTime(520 + i * 60, now + t);
+        o.frequency.exponentialRampToValueAtTime(760 + i * 40, now + t + 0.06);
+      });
+      g.gain.setValueAtTime(0.0001, now);
+      g.gain.exponentialRampToValueAtTime(0.08, now + 0.03);
+      g.gain.exponentialRampToValueAtTime(0.0001, now + 0.28);
+      o.start(now); o.stop(now + 0.3);
+    } else {
+      o.type = "sine"; o.frequency.setValueAtTime(210, now);
+      o.frequency.linearRampToValueAtTime(180, now + 0.2);
+      g.gain.setValueAtTime(0.0001, now);
+      g.gain.exponentialRampToValueAtTime(0.06, now + 0.05);
+      g.gain.exponentialRampToValueAtTime(0.0001, now + 0.24);
+      o.start(now); o.stop(now + 0.26);
+    }
+  } catch (e) {}
+}
+
+function moodVoice(text){
+  const l = mood.s.l;
+  let t = String(text || "").trim();
+  if (!t) return t;
+  if (l === 1) return t.replace(/\.\s/g, "! ").replace(/,\s/g, ". ");
+  if (l === 2) return t.replace(/!/g, ".").replace(/\?\s/g, "... ");
+  if (l === 5) return t.replace(/\.\s/g, "... ");
+  return t;
+}
+
+function voicePrelude(){
+  const l = mood.s.l;
+  if (l === 2) { sfx("sigh"); return; }
+  if (l === 4) { sfx("giggle"); return; }
+  if (l === 5) { sfx("mm"); return; }
+  if (l === 1) { sfx("sigh"); return; }
+}
+
 function speak(text){
   if (!text || store.tts !== "1") return;
   stopSpeaking();
   avatar.classList.add("speaking");
   setStatus("говорит");
+  const line = moodVoice(text);
   const done = () => { avatar.classList.remove("speaking"); setStatus("в сети"); };
-  speakCapri(text).then(done).catch(e => {
+  try { voicePrelude(); } catch (e) {}
+  const start = () => speakCapri(line).then(done).catch(e => {
     console.warn("Голос Капри не сработал, перехожу на системный:", e);
-    speakSystem(text).finally(done);
+    speakSystem(line).finally(done);
   });
+  setTimeout(start, 180);
 }
 
 const Rec = window.SpeechRecognition || window.webkitSpeechRecognition;
@@ -1257,6 +1544,22 @@ async function send(raw){
   $("text").value = "";
 
   try { mood.note(text); } catch (e) {}
+  setLastUser(Date.now());
+  try { autoFact(text); } catch (e) {}
+
+  const CRISIS = /(не хочу жить|хочу умереть|покончить с собой|убить себя|суицид|резать себя|себе навредить)/i;
+  if (CRISIS.test(text)){
+    bubble(text, "me");
+    const help = "Стоп. Это не шутки. Позвони 112 или скажи кому-то живому прямо сейчас — маме, другу, врачу. Я останусь тут, но я не заменю человека. Ты можешь позвонить на телефон доверия в своём городе, номер есть в интернете.";
+    bubble(help, "her");
+    try { speak(help); } catch (e) {}
+    mood.s.a = Math.min(100, mood.s.a + 10);
+    mood.s.o = false;
+    mood.render();
+    return;
+  }
+  const reminder = parseReminder(text);
+  if (reminder){ bubble(text, "me"); bubble(reminder, "her"); speak(reminder); return; }
 
   if (/^(стоп|стоп-?кран|хватит|замолчи|помолчи|тихо|выключи звук)[.!]*$/i.test(text)){
     try { stopSpeaking(); } catch (e) {}
@@ -1322,6 +1625,20 @@ async function send(raw){
     setStatus("думает");
   }
 
+  if (/(позови|зови|пригласи)\s+(подруг|нику|гостью)/i.test(text)){
+    localStorage.setItem("capri_friend", "1");
+    bubble(text, "me");
+    bubble("Секунду, зову Нику.", "her");
+    setTimeout(() => friendSay(text), 700);
+    return;
+  }
+  if (/(убери|уйди)\s+(нику|подруг)/i.test(text)){
+    localStorage.removeItem("capri_friend");
+    bubble(text, "me");
+    bubble("Всё, она ушла.", "her");
+    return;
+  }
+
   const memo = memoryCommand(text);
   if (memo !== null){ bubble(text, "me"); bubble(memo, "her"); speak(memo); return; }
 
@@ -1357,11 +1674,26 @@ async function send(raw){
     });
     setTyping(false);
 
+    try {
+      localStorage.setItem("capri_last_log", JSON.stringify({
+        at: Date.now(),
+        mood: MOOD_NAME[mood.s.l],
+        affection: mood.s.a,
+        irritation: mood.s.i,
+        facts: factsLoad().slice(-6),
+        keys: String(localStorage.getItem("capri_keys") || "").slice(0, 200),
+        profile: String(localStorage.getItem("capri_profile") || "").slice(0, 200),
+        web: webNote ? webNote.slice(0, 300) : "",
+        sysTail: systemPrompt().slice(-700)
+      }));
+    } catch (e) {}
+
     const rawAnswer = clean(raw);
     if (!rawAnswer) throw new Error("Пустой ответ, спроси ещё раз.");
     const withSelfie = /#selfie\b/i.test(rawAnswer);
     let answer = rawAnswer.replace(/#selfie\b/gi, "").replace(/\s{2,}/g, " ").trim() || "Вот. Не засматривайся.";
     try { answer = await runDeskActions(answer); } catch (e) {}
+    if (localStorage.getItem("capri_friend") === "1" && Math.random() < 0.45) setTimeout(() => friendSay(text), 900);
     if (!answer) answer = "Готово.";
     if (live) setBody(live, answer); else bubble(answer, "her");
     history.push({role:"assistant", content:answer});
@@ -1728,6 +2060,9 @@ function openSettings(){
   }
   markAdult();
   if ($("abilities")) $("abilities").value = store.abilities;
+  if ($("keyMem")) $("keyMem").value = localStorage.getItem("capri_keys") || "";
+  if ($("profileBox")) $("profileBox").value = localStorage.getItem("capri_profile") || "";
+  renderFacts();
   if (dlg.showModal) dlg.showModal(); else dlg.setAttribute("open","");
 }
 $("scrollDown").onclick = () => scrollToBottom(true);
@@ -1831,6 +2166,71 @@ function setAdult(v){
 $("adultYes").onclick = () => setAdult("1");
 $("adultNo").onclick = () => setAdult("0");
 
+function renderWhy(){
+  let log = null;
+  try { log = JSON.parse(localStorage.getItem("capri_last_log") || "null"); } catch (e) {}
+  if (!log) return "Пока не о чем говорить.";
+  return "Настроение: " + log.mood + " (тепло " + log.affection + ", раздражение " + log.irritation + ").\n" +
+    (log.web ? "Искала в сети: " + log.web.slice(0, 160) + "\n" : "") +
+    (log.facts && log.facts.length ? "Помнила: " + log.facts.join("; ") + "\n" : "") +
+    (log.keys ? "Ключевое: " + log.keys + "\n" : "") +
+    (log.profile ? "Профиль: " + log.profile + "\n" : "");
+}
+
+$("weekRecap").onclick = () => {
+  const facts = factsLoad().slice(-12);
+  let hist = {};
+  try { hist = JSON.parse(localStorage.getItem("capri_moodhist") || "{}"); } catch (e) {}
+  const days = Object.keys(hist).sort().slice(-7);
+  const names = {1:"злость",2:"усталость",3:"обычное",4:"радость",5:"любовь"};
+  const moodLine = days.map((d) => {
+    const pairs = Object.entries(hist[d]).sort((a, b) => b[1] - a[1]);
+    const top = pairs.length ? pairs[0][0] : "3";
+    return d.slice(5) + " — " + (names[top] || "обычное");
+  }).join(", ");
+  const txt = "За неделю: " + (facts.length ? facts.join("; ") : "ничего нового не записала") +
+    (moodLine ? ". Настроение по дням: " + moodLine : "") + ".";
+  bubble(txt, "her");
+};
+
+$("whyAnswer").onclick = () => bubble(renderWhy(), "sys");
+
+$("pushOn").onclick = async () => {
+  try {
+    const p = await Notification.requestPermission();
+    bubble(p === "granted" ? "Уведомления включены." : "Ты не разрешил.", "sys");
+  } catch (e) { bubble("Тут уведомления не дают.", "sys"); }
+};
+
+$("factsList") && renderFacts();
+
+// аватар следит за курсором
+(function(){
+  const av = document.getElementById("avatar");
+  if (!av) return;
+  window.addEventListener("mousemove", (e) => {
+    const r = av.getBoundingClientRect();
+    const dx = (e.clientX - (r.left + r.width / 2)) / Math.max(1, window.innerWidth / 2);
+    const dy = (e.clientY - (r.top + r.height / 2)) / Math.max(1, window.innerHeight / 2);
+    const rx = Math.max(-8, Math.min(8, dx * 6));
+    const ry = Math.max(-6, Math.min(6, dy * 5));
+    av.style.transform = "perspective(120px) rotateY(" + rx.toFixed(1) + "deg) rotateX(" + (-ry).toFixed(1) + "deg)";
+  }, { passive: true });
+})();
+
+function applySkin(){
+  const av = document.getElementById("avatar");
+  if (!av) return;
+  const skin = localStorage.getItem("capri_skin") || "base";
+  av.classList.remove("skin-neon", "skin-vhs", "skin-ice");
+  if (skin !== "base") av.classList.add("skin-" + skin);
+}
+applySkin();
+$("skinSel") && ($("skinSel").value = localStorage.getItem("capri_skin") || "base");
+$("skinSel") && ($("skinSel").onchange = () => { localStorage.setItem("capri_skin", $("skinSel").value); applySkin(); });
+setInterval(proactiveTick, 60000);
+setTimeout(proactiveTick, 4000);
+
 $("openSettings").onclick = openSettings;
 $("close").onclick = () => dlg.close();
 $("save").onclick = () => {
@@ -1840,6 +2240,8 @@ $("save").onclick = () => {
   store.vprov = $("vprov").value;
   store.vkey = $("vkey").value.trim();
   if ($("abilities")) store.abilities = $("abilities").value.trim();
+  if ($("keyMem")) localStorage.setItem("capri_keys", $("keyMem").value.trim());
+  if ($("profileBox")) localStorage.setItem("capri_profile", $("profileBox").value.trim());
   store.vmodel = $("vmodel").value.trim();
   store.tts = $("ttsOn").checked ? "1" : "0";
   if ($("voiceSel")) store.voice = $("voiceSel").value;
