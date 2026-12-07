@@ -87,6 +87,35 @@
   .who{display:flex;gap:4px;margin-left:8px}
   .who button{padding:5px 8px;font:10px/1 "JetBrains Mono",monospace;letter-spacing:.4px;
     border:1px solid rgba(255,255,255,.16);background:rgba(255,255,255,.04);color:#cbb3c4;border-radius:8px;cursor:pointer}
+  body[data-mode="teto"]{
+    --bg:#191516;
+    --bg2:#221c1d;
+    --panel:#2a2324;
+    --panel2:#332b2d;
+    --line:rgba(200,70,70,.45);
+    --line-soft:rgba(200,70,70,.16);
+    --accent:#d94848;
+    --accent-soft:#f08a8a;
+    --cyan:#b9b1b1;
+    --green:#9bd48f;
+    --text:#f3ecec;
+    --dim:#bdadad;
+    --dim2:#8d7e7e;
+    --radius:20px;
+    --glow:0 8px 24px rgba(0,0,0,.35);
+  }
+  body[data-mode="teto"] .grid,
+  body[data-mode="teto"] .horizon,
+  body[data-mode="teto"] .glow{display:none}
+  body[data-mode="teto"]::after{display:none}
+  body[data-mode="teto"] .msg{border-radius:18px;box-shadow:none;border-width:1px}
+  body[data-mode="teto"] .msg.me{border-color:#7a6a6a;background:linear-gradient(180deg,#2e282a,#241f20)}
+  body[data-mode="teto"] header{background:linear-gradient(180deg, rgba(217,72,72,.10), rgba(25,21,22,.92))}
+  body[data-mode="teto"] .avatar{border-radius:16px;box-shadow:0 8px 22px rgba(0,0,0,.4)}
+  body[data-mode="teto"] .avatar img{filter:saturate(1.06) contrast(1.02)}
+  body[data-mode="teto"] .moodbar{display:none}
+  body[data-mode="teto"] .brand h1{filter:none;background:linear-gradient(180deg,#fff 30%,#d94848 95%);-webkit-background-clip:text;background-clip:text}
+  body[data-mode="teto"] .who button.on{border-color:#d94848;background:rgba(217,72,72,.22)}
   .who button.on{border-color:#ff2e63;color:#fff;background:rgba(255,46,99,.2)}
   .msg.her.teto{border-color:rgba(255,120,120,.85)}
   .msg.her.teto::before{content:"Тето";position:absolute;top:-9px;left:10px;font:9px/1.3 "JetBrains Mono",monospace;
@@ -715,6 +744,7 @@ const mood = {
   render(){
     const l = this.s.l;
     const face = document.getElementById("face");
+    if (face && document.body.dataset.mode === "teto") return;
     if (face) {
       const want = MOOD_FACE[l];
       if (!(face.getAttribute("src") || "").endsWith(want)) face.setAttribute("src", want);
@@ -1476,6 +1506,7 @@ function voicePrelude(){
 
 function speak(text){
   if (!text || store.tts !== "1") return;
+  if (document.body.dataset.mode === "teto") return;
   stopSpeaking();
   avatar.classList.add("speaking");
   setStatus("говорит");
@@ -2411,6 +2442,11 @@ function renderHistory(){
 
 function switchMode(m){
   store.mode = m;
+  document.body.dataset.mode = m;
+  const face = document.getElementById("face");
+  if (face) face.src = m === "teto" ? "teto.png" : "her-good.png";
+  const title = document.querySelector(".brand h1");
+  if (title) title.textContent = m === "teto" ? "// ТЕТО :: ЛИНИЯ" : (m === "group" ? "// CAPRI + ТЕТО" : "// CAPRI :: ЛИНИЯ");
   document.querySelectorAll("#who button").forEach((b) => b.classList.toggle("on", b.dataset.mode === m));
   renderHistory();
 }
@@ -2419,6 +2455,13 @@ document.querySelectorAll("#who button").forEach((b) => {
   b.onclick = () => switchMode(b.dataset.mode);
 });
 document.querySelectorAll("#who button").forEach((b) => b.classList.toggle("on", b.dataset.mode === store.mode));
+document.body.dataset.mode = store.mode;
+(function(){
+  const f = document.getElementById("face");
+  if (f && store.mode === "teto") f.src = "teto.png";
+  const title = document.querySelector(".brand h1");
+  if (title) title.textContent = store.mode === "teto" ? "// ТЕТО :: ЛИНИЯ" : (store.mode === "group" ? "// CAPRI + ТЕТО" : "// CAPRI :: ЛИНИЯ");
+})();
 
 // аватар следит за курсором
 (function(){
