@@ -420,6 +420,15 @@
         <button class="act" id="whyAnswer" type="button">Почему так ответила</button>
       </div>
       <div class="row"><button class="act" id="pushOn" type="button">Включить уведомления</button></div>
+      <label for="diaryToday">Дневник на сегодня</label>
+      <textarea id="diaryToday" rows="3" placeholder="Что было, что чувствуешь"></textarea>
+      <div class="row">
+        <button class="act" id="diarySave" type="button">Сохранить день</button>
+        <button class="act" id="diaryRead" type="button">Дневник</button>
+      </div>
+      <label for="habitsBox">Привычки, по одной на строку</label>
+      <textarea id="habitsBox" rows="3" placeholder="вода&#10;зарядка&#10;сон до 1"></textarea>
+      <div class="row"><button class="act" id="habitsDone" type="button">Отметить день</button></div>
       <label>Что она о тебе помнит</label>
       <div class="memlist" id="memList"></div>
       <div class="memlist" id="factsList"></div>
@@ -900,6 +909,84 @@ async function tetoReply(userLine){
     }
     return t;
   } catch (e) { return ""; }
+}
+
+// ---------- ревность ----------
+const JEALOUS_CAPRI = [
+  "Ну иди к Тето, она же добрая.",
+  "Она тебя пожалеет. Я — нет. Зато честно.",
+  "Ты с ней такой вежливый. Со мной можно и по-человечески.",
+  "Тето бы сказала «не переживай». Я скажу: соберись.",
+  "Да, у неё хлеб. У меня характер."
+];
+const JEALOUS_TETO = [
+  "Капри тебя подколет, а я просто спрошу, как ты.",
+  "Она громче, я рядом.",
+  "С ней весело. Со мной можно помолчать.",
+  "Ты давно с Капри разговаривал? Я не против, правда.",
+  "Она бы сейчас сказала что-то резкое. Я скажу: всё хорошо."
+];
+
+function jealousSay(who){
+  const arr = who === "teto" ? JEALOUS_TETO : JEALOUS_CAPRI;
+  const line = arr[Math.floor(Math.random() * arr.length)];
+  bubble(line, who === "teto" ? "her teto" : "her");
+  if (who === "capri"){ mood.s.i = Math.min(100, mood.s.i + 3); mood.render(); }
+}
+
+// ---------- памятные даты ----------
+function parseDates(text){
+  const m = String(text).match(/день\s+рождения[^0-9]{0,25}(\d{1,2})[.\/](\d{1,2})/i);
+  if (m){
+    const list = JSON.parse(localStorage.getItem("capri_dates") || "[]");
+    const tag = m[1] + "." + m[2];
+    if (!list.includes(tag)){
+      list.push(tag);
+      localStorage.setItem("capri_dates", JSON.stringify(list.slice(-30)));
+      return "Записала: день рождения " + tag + ". Не забуду.";
+    }
+  }
+  return null;
+}
+
+function checkDates(){
+  let list = [];
+  try { list = JSON.parse(localStorage.getItem("capri_dates") || "[]"); } catch (e) {}
+  if (!list.length) return;
+  const now = new Date();
+  const today = String(now.getDate()) + "." + String(now.getMonth() + 1);
+  const key = "capri_date_" + today + "_" + now.getFullYear();
+  if (localStorage.getItem(key)) return;
+  if (list.includes(today)){
+    localStorage.setItem(key, "1");
+    setTimeout(() => bubble("С днём рождения. Я помню. Не думай, что я забыла.", "her"), 2500);
+  }
+}
+
+// ---------- реакция на приложения ----------
+const APP_RULES = [
+  { re: /(dota|cs2|counter-strike|valorant|steam)/i, lines: ["Опять эта игра? Ладно, я посмотрю.", "Ты в неё играешь дольше, чем со мной говоришь.", "Ну хоть не один."] },
+  { re: /(discord)/i, lines: ["Опять Дискорд. Я ревную, если что.", "Кто там у тебя?"] },
+  { re: /(telegram|whatsapp)/i, lines: ["Опять мессенджеры. Я тоже тут, между прочим.", "Кому пишешь?"] },
+  { re: /(youtube|twitch)/i, lines: ["Смотришь? Я рядом, комментирую.", "Только не залипай до утра."] }
+];
+
+let lastAppCheck = 0;
+async function checkApps(){
+  if (!window.capriDesk) return;
+  if (Date.now() - lastAppCheck < 5 * 60000) return;
+  lastAppCheck = Date.now();
+  try {
+    const w = await window.capriDesk.windows();
+    const titles = (w.items || []).map((x) => x.MainWindowTitle || "").join(" | ");
+    if (!titles) return;
+    const rule = APP_RULES.find((r) => r.re.test(titles));
+    if (!rule) return;
+    const stamp = "capri_app_" + new Date().toISOString().slice(0, 13);
+    if (localStorage.getItem(stamp)) return;
+    localStorage.setItem(stamp, "1");
+    if (Math.random() < 0.6) bubble(rule.lines[Math.floor(Math.random() * rule.lines.length)], "her");
+  } catch (e) {}
 }
 
 // ---------- сеть ----------
@@ -1611,6 +1698,8 @@ async function send(raw){
     mood.render();
     return;
   }
+  const dateNote = parseDates(text);
+  if (dateNote){ bubble(text, "me"); bubble(dateNote, "her"); return; }
   const reminder = parseReminder(text);
   if (reminder){ bubble(text, "me"); bubble(reminder, "her"); speak(reminder); return; }
 
@@ -1735,6 +1824,12 @@ async function send(raw){
     if (store.mode === "group"){
       setTimeout(async () => {
         try { await tetoReply(text); } catch (e) {}
+        const praise = PRAISE_RE.test(text);
+        const toCapri = /капри/i.test(text);
+        const toTeto = /тето|тете|тету/i.test(text);
+        if (praise && toCapri) setTimeout(() => jealousSay("teto"), 900);
+        else if (praise && toTeto) setTimeout(() => jealousSay("capri"), 900);
+        else if (Math.random() < 0.3) setTimeout(() => jealousSay(Math.random() < 0.5 ? "capri" : "teto"), 1200);
       }, 500);
     }
     if (!answer) answer = "Готово.";
@@ -2248,6 +2343,46 @@ $("pushOn").onclick = async () => {
 
 $("factsList") && renderFacts();
 
+// ---------- дневник и привычки ----------
+function dayKey(d){ const x = d || new Date(); return x.toISOString().slice(0, 10); }
+function diaryLoad(){ try { return JSON.parse(localStorage.getItem("capri_diary") || "{}"); } catch (e) { return {}; } }
+function habitsLoad(){ try { return JSON.parse(localStorage.getItem("capri_habits") || "{}"); } catch (e) { return {}; } }
+
+function diaryRender(){
+  const ta = $("diaryToday");
+  if (!ta) return;
+  const all = diaryLoad();
+  ta.value = all[dayKey()] || "";
+}
+diaryRender();
+
+$("diarySave") && ($("diarySave").onclick = () => {
+  const all = diaryLoad();
+  all[dayKey()] = String($("diaryToday").value || "").trim();
+  localStorage.setItem("capri_diary", JSON.stringify(all));
+  bubble("Записала. Это останется между нами.", "her");
+});
+
+$("diaryRead") && ($("diaryRead").onclick = () => {
+  const all = diaryLoad();
+  const keys = Object.keys(all).sort().slice(-3).reverse();
+  if (!keys.length) return bubble("Дневник пустой. Начни сегодня.", "her");
+  const txt = keys.map((k) => k.slice(5) + ": " + all[k]).join("\n");
+  bubble(txt, "sys");
+});
+
+$("habitsBox") && ($("habitsBox").value = (habitsLoad().list || []).join("\n"));
+
+$("habitsDone") && ($("habitsDone").onclick = () => {
+  const h = habitsLoad();
+  h.list = String($("habitsBox").value || "").split("\n").map((x) => x.trim()).filter(Boolean);
+  h.log = h.log || {};
+  h.log[dayKey()] = h.list.slice();
+  localStorage.setItem("capri_habits", JSON.stringify(h));
+  const marked = Object.keys(h.log).length;
+  bubble("Отметила " + h.list.length + " привычек. Дней подряд: " + marked + ".", "her");
+});
+
 function modeLabel(){
   const m = store.mode;
   return m === "teto" ? "Тето" : m === "group" ? "Капри и Тето" : "Капри";
@@ -2311,6 +2446,9 @@ $("skinSel") && ($("skinSel").value = localStorage.getItem("capri_skin") || "bas
 $("skinSel") && ($("skinSel").onchange = () => { localStorage.setItem("capri_skin", $("skinSel").value); applySkin(); });
 setInterval(proactiveTick, 60000);
 setTimeout(proactiveTick, 4000);
+setTimeout(checkDates, 3000);
+setInterval(checkApps, 5 * 60000);
+setTimeout(checkApps, 15000);
 
 $("openSettings").onclick = openSettings;
 $("close").onclick = () => dlg.close();
