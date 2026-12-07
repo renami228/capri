@@ -524,7 +524,7 @@ function clean(t){
     .replace(/[*_#>`|]/g, "")
     .replace(/^\s*[-•]\s+/gm, "")
     .replace(/[\u{1F000}-\u{1FAFF}\u2600-\u27BF\uFE0F]/gu, "")
-    .replace(/\s*\([^)]*\)/g, "")
+    .replace(/\([^()]*[A-Za-zА-Яа-яЁё0-9][^()]*\)/g, "")
     .replace(/\s+/g, " ")
     .trim();
 }
