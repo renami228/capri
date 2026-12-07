@@ -84,6 +84,13 @@
   .moodname{font:10px/1 "JetBrains Mono",monospace;letter-spacing:1.4px;text-transform:uppercase;color:var(--mood,#ff2e63);opacity:.95}
   .moodbar{display:flex;gap:2px;width:64px}
   .moodbar i{flex:1;height:3px;background:rgba(255,255,255,.14);border-radius:2px;transition:.25s}
+  .who{display:flex;gap:4px;margin-left:8px}
+  .who button{padding:5px 8px;font:10px/1 "JetBrains Mono",monospace;letter-spacing:.4px;
+    border:1px solid rgba(255,255,255,.16);background:rgba(255,255,255,.04);color:#cbb3c4;border-radius:8px;cursor:pointer}
+  .who button.on{border-color:#ff2e63;color:#fff;background:rgba(255,46,99,.2)}
+  .msg.her.teto{border-color:rgba(255,120,120,.85)}
+  .msg.her.teto::before{content:"Тето";position:absolute;top:-9px;left:10px;font:9px/1.3 "JetBrains Mono",monospace;
+    letter-spacing:1.4px;color:#ffb3c6;background:#0b0210;padding:1px 6px;border:1px solid rgba(255,120,120,.5)}
   .moodbar i.on{background:var(--mood,#ff2e63);box-shadow:0 0 8px var(--mood,#ff2e63)}
   @keyframes breathe{0%,100%{opacity:.75;transform:scaleX(.92)}50%{opacity:1;transform:scaleX(1)}}
   .avatar.speaking{animation:pulse .5s infinite alternate}
@@ -312,6 +319,11 @@
     <div class="sub" id="statusWrap"><span class="dot"></span><span id="status">в сети</span></div>
     <div class="moodrow"><span class="moodname" id="moodName">обычное</span><div class="moodbar" id="moodBar"><i></i><i></i><i></i><i></i><i></i></div></div>
   </div>
+  <div class="who" id="who">
+    <button data-mode="capri" class="on">Капри</button>
+    <button data-mode="teto">Тето</button>
+    <button data-mode="group">Втроём</button>
+  </div>
   <div class="grow"></div>
   <div class="eq" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div>
   <button class="icon-btn" id="soundToggle" aria-label="Звук">🔊</button>
@@ -468,8 +480,18 @@ const store = {
   set engine(v){ localStorage.setItem("capri_engine", v); },
   get fx(){ const v = parseFloat(localStorage.getItem("capri_fx")); return isNaN(v) ? 1 : v; },
   set fx(v){ localStorage.setItem("capri_fx", String(v)); },
-  get history(){ try { return JSON.parse(localStorage.getItem("capri_hist") || "[]"); } catch { return []; } },
-  set history(v){ localStorage.setItem("capri_hist", JSON.stringify(v.slice(-120))); },
+  get mode(){ return localStorage.getItem("capri_mode") || "capri"; },
+  set mode(v){ localStorage.setItem("capri_mode", v); },
+  get history(){
+    try {
+      const key = "capri_hist_" + this.mode;
+      const own = JSON.parse(localStorage.getItem(key) || "[]");
+      if (own.length) return own;
+      if (this.mode === "capri") return JSON.parse(localStorage.getItem("capri_hist") || "[]");
+      return [];
+    } catch { return []; }
+  },
+  set history(v){ localStorage.setItem("capri_hist_" + this.mode, JSON.stringify(v.slice(-120))); },
   get memory(){ try { return JSON.parse(localStorage.getItem("capri_mem") || "[]"); } catch { return []; } },
   set memory(v){ localStorage.setItem("capri_mem", JSON.stringify(v.slice(-300))); },
   get abilities(){ return localStorage.getItem("capri_abilities") || ""; },
@@ -515,6 +537,35 @@ async function loadPersona(){
       if (t.length > 50){ personaText = t; return; }
     } catch(e){}
   }
+}
+
+let tetoText = "";
+async function loadTeto(){
+  const sources = [
+    async () => { const r = await fetch("persona-teto.md?t=" + Date.now(), {cache: "no-store"}); return r.ok ? await r.text() : ""; },
+    async () => { const r = await fetch(PERSONA_SITE + "persona-teto.md?t=" + Date.now(), {cache: "no-store"}); return r.ok ? await r.text() : ""; },
+    async () => (window.capriPersona ? await window.capriPersona.read("persona-teto.md") : "")
+  ];
+  for (const get of sources){
+    try {
+      const t = String(await get() || "").trim();
+      if (t.length > 50){ tetoText = t; return; }
+    } catch(e){}
+  }
+}
+
+function tetoPrompt(){
+  const p = [tetoText || "Ты Тето. Добрая, спокойная, без матов. Отвечай коротко и тепло."];
+  const mem = store.memory;
+  if (mem.length) p.push("Что ты помнишь о нём: " + mem.join("; ") + ".");
+  const facts = factsLoad();
+  if (facts.length) p.push("Заметки о нём: " + facts.slice(-12).join("; ") + ".");
+  const keys = String(localStorage.getItem("capri_keys") || "").trim();
+  if (keys) p.push("Ключевое: " + keys);
+  const prof = String(localStorage.getItem("capri_profile") || "").trim();
+  if (prof) p.push("Профиль: " + prof);
+  p.push("Ты не материшься никогда и не язвишь. Ты мягкая, но не слащавая.");
+  return p.join("\n");
 }
 
 let abilitiesText = "";
@@ -828,25 +879,27 @@ function parseReminder(text){
 
 function setLastUser(ts){ try { localStorage.setItem("capri_last_user", String(ts || Date.now())); } catch (e) {} }
 
-// ---------- подруга ----------
-const FRIEND_SYS = "Ты Ника — подруга Капри. Ты спокойнее и добрее, говоришь коротко, по делу, без матов. Ты знаешь, что Капри живёт в этом чате, и относишься к ней как к младшей. Отвечай 1-2 фразами, по-русски, без markdown.";
-
-async function friendSay(userLine){
-  if (!store.key) return;
+// ---------- Тето ----------
+async function tetoReply(userLine){
+  if (!store.key) return "";
   try {
     const raw = await askModel({
-      model: store.model, temperature: 0.7, max_tokens: 160,
+      model: store.model, temperature: 0.7, max_tokens: 260,
       messages: [
-        { role: "system", content: FRIEND_SYS },
-        { role: "user", content: "Он только что сказал: " + String(userLine || "").slice(0, 300) + ". Ответь как подруга." }
+        { role: "system", content: tetoPrompt() },
+        { role: "user", content: String(userLine || "").slice(0, 500) }
       ]
     });
     const t = clean(raw);
-    if (t) {
-      bubble("Ника: " + t, "her");
-      store.history = store.history.concat([{ role: "assistant", content: "Ника: " + t }]);
+    if (t){
+      bubble(t, "her teto");
+      const hist = store.history;
+      hist.push({ role: "assistant", content: "Тето: " + t });
+      store.history = hist;
+      try { speak(t); } catch (e) {}
     }
-  } catch (e) {}
+    return t;
+  } catch (e) { return ""; }
 }
 
 // ---------- сеть ----------
@@ -1625,20 +1678,6 @@ async function send(raw){
     setStatus("думает");
   }
 
-  if (/(позови|зови|пригласи)\s+(подруг|нику|гостью)/i.test(text)){
-    localStorage.setItem("capri_friend", "1");
-    bubble(text, "me");
-    bubble("Секунду, зову Нику.", "her");
-    setTimeout(() => friendSay(text), 700);
-    return;
-  }
-  if (/(убери|уйди)\s+(нику|подруг)/i.test(text)){
-    localStorage.removeItem("capri_friend");
-    bubble(text, "me");
-    bubble("Всё, она ушла.", "her");
-    return;
-  }
-
   const memo = memoryCommand(text);
   if (memo !== null){ bubble(text, "me"); bubble(memo, "her"); speak(memo); return; }
 
@@ -1661,7 +1700,7 @@ async function send(raw){
   try {
     const raw = await askModel({
       model: store.model, temperature: 0.8, max_tokens: 800,
-      messages: [{role:"system", content:systemPrompt()}, ...trimHistory(history)]
+      messages: [{role:"system", content: store.mode === "teto" ? tetoPrompt() : systemPrompt()}, ...trimHistory(history)]
     }, (acc, final) => {
       const shown = clean(acc.replace(/#selfie\b/gi, ""));
       if (!live){
@@ -1693,7 +1732,11 @@ async function send(raw){
     const withSelfie = /#selfie\b/i.test(rawAnswer);
     let answer = rawAnswer.replace(/#selfie\b/gi, "").replace(/\s{2,}/g, " ").trim() || "Вот. Не засматривайся.";
     try { answer = await runDeskActions(answer); } catch (e) {}
-    if (localStorage.getItem("capri_friend") === "1" && Math.random() < 0.45) setTimeout(() => friendSay(text), 900);
+    if (store.mode === "group"){
+      setTimeout(async () => {
+        try { await tetoReply(text); } catch (e) {}
+      }, 500);
+    }
     if (!answer) answer = "Готово.";
     if (live) setBody(live, answer); else bubble(answer, "her");
     history.push({role:"assistant", content:answer});
@@ -2204,6 +2247,43 @@ $("pushOn").onclick = async () => {
 
 $("factsList") && renderFacts();
 
+function modeLabel(){
+  const m = store.mode;
+  return m === "teto" ? "Тето" : m === "group" ? "Капри и Тето" : "Капри";
+}
+
+function renderHistory(){
+  chat.innerHTML = "";
+  const saved = store.history;
+  if (saved.length){
+    saved.forEach((m) => {
+      const kind = m.role === "user" ? "me" : (String(m.content).startsWith("Тето:") ? "her teto" : "her");
+      const txt = String(m.content).replace(/^Тето:\s*/, "");
+      bubble(txt, kind);
+    });
+  } else {
+    const hello = store.mode === "teto"
+      ? "Привет. Я Тето. Тут тихо и спокойно — рассказывай."
+      : store.mode === "group"
+        ? "Я на месте. Тето тоже. Пиши — ответим вдвоём."
+        : "Я на связи. Говори или пиши — я отвечу голосом.";
+    bubble(hello, "her");
+  }
+  const nm = document.getElementById("moodName");
+  if (nm) nm.textContent = store.mode === "capri" ? MOOD_NAME[mood.s.l] : (store.mode === "teto" ? "тето" : "втроём");
+}
+
+function switchMode(m){
+  store.mode = m;
+  document.querySelectorAll("#who button").forEach((b) => b.classList.toggle("on", b.dataset.mode === m));
+  renderHistory();
+}
+
+document.querySelectorAll("#who button").forEach((b) => {
+  b.onclick = () => switchMode(b.dataset.mode);
+});
+document.querySelectorAll("#who button").forEach((b) => b.classList.toggle("on", b.dataset.mode === store.mode));
+
 // аватар следит за курсором
 (function(){
   const av = document.getElementById("avatar");
@@ -2308,13 +2388,9 @@ $("clearMem").onclick = () => { store.memory = []; bubble("Забыла всё, 
   }
   loadPersona();
   loadAbilities();
+  loadTeto();
   if (store.ear === "1" && window.capriEar) setTimeout(startEar, 1500);
-  const saved = store.history;
-  if (saved.length){
-    saved.forEach(m => bubble(m.content, m.role === "user" ? "me" : "her"));
-  } else {
-    bubble("Я на связи. Говори или пиши — я отвечу голосом.", "her");
-  }
+  renderHistory();
   if (!store.key){
     setStatus("нужен ключ");
     setTimeout(openSettings, 600);
