@@ -119,7 +119,7 @@
   main{
     position:relative;z-index:2;
     flex:1;overflow-y:auto;padding:16px 16px 8px;
-    display:flex;flex-direction:column;gap:10px;scroll-behavior:smooth;
+    display:flex;flex-direction:column;gap:10px;overflow-anchor:none;
   }
   .day{
     align-self:center;font-size:10px;letter-spacing:2px;text-transform:uppercase;
@@ -544,35 +544,90 @@ const PRAISE_RE = /(умниц|молодец|люблю|обожаю|краси
 const OFFEND_RE = /(дура|тупая|идиотка|заткнись|отвали|ненавижу|бесишь|отстой|глупая)/i;
 
 const mood = {
-  s: { l: 3, t: Date.now(), a: 0, o: false },
+  s: { l: 3, t: Date.now(), a: 0, i: 0, o: false, n: 0 },
   load(){
     try {
       const r = JSON.parse(localStorage.getItem("capri_mood") || "null");
-      if (r && r.l) this.s = { l: r.l | 0, t: r.t || Date.now(), a: r.a | 0, o: !!r.o };
+      if (r && r.l) this.s = { l: r.l | 0, t: r.t || Date.now(), a: r.a | 0, i: r.i | 0, o: !!r.o, n: r.n | 0 };
     } catch (e) {}
   },
   save(){
     try { localStorage.setItem("capri_mood", JSON.stringify(this.s)); } catch (e) {}
   },
   gapH(){ return (Date.now() - this.s.t) / 3600000; },
-  compute(){
+
+  decay(){
     const g = this.gapH();
-    let l;
-    if (this.s.o) l = 1;
-    else if (g >= 6) l = 1;
-    else if (g >= 2) l = 2;
-    else if (this.s.a >= 60) l = 5;
-    else if (this.s.a >= 25) l = 4;
-    else l = 3;
-    this.s.l = l;
-    return l;
+    if (g <= 0) return;
+    this.s.a = Math.max(0, Math.round(this.s.a - g * 6));
+    this.s.i = Math.max(0, Math.round(this.s.i - g * 9));
+    if (g >= 3 && this.s.o) this.s.o = false;
   },
+
+  levelFor(g){
+    const a = this.s.a, ir = this.s.i;
+    if (this.s.o || ir >= 60 || g >= 6) return 1;
+    if (ir >= 22 || g >= 1.5) return 2;
+    if (a >= 50) return 5;
+    if (a >= 20) return 4;
+    return 3;
+  },
+
+  compute(){
+    this.decay();
+    this.s.l = this.levelFor(this.gapH());
+    return this.s.l;
+  },
+
   note(text){
-    const t = String(text || "");
-    if (OFFEND_RE.test(t)) { this.s.o = true; this.s.a = Math.max(0, this.s.a - 20); }
-    if (PRAISE_RE.test(t)) { this.s.a = Math.min(100, this.s.a + 15); this.s.o = false; }
-    this.s.t = Date.now();
-    this.compute();
+    const t = String(text || "").trim().toLowerCase();
+    if (!t) return;
+    this.decay();
+
+    const s2 = this.s;
+    s2.n = (s2.n || 0) + 1;
+
+    // обида
+    if (OFFEND_RE.test(t)) { s2.o = true; s2.i = Math.min(100, s2.i + 45); s2.a = Math.max(0, s2.a - 20); }
+
+    // похвала, тепло, ласка
+    const praise = t.match(PRAISE_RE);
+    if (praise) { s2.a = Math.min(100, s2.a + 18); s2.i = Math.max(0, s2.i - 12); s2.o = false; }
+
+    // смех, эмодзи, «))» — ей приятно
+    if (/(ахах|хаха|хех|лол|ору|ржу|\bxd\b|\)\)|😂|🤣|❤|💜)/i.test(t)) {
+      s2.a = Math.min(100, s2.a + 7); s2.i = Math.max(0, s2.i - 5);
+    }
+
+    // грубость и приказы
+    if (/(заткнись|молчи|быстро|давай быстрее|ты бесполезн|ты не понимаешь|опять ты|ну и тупая)/i.test(t)) {
+      s2.i = Math.min(100, s2.i + 20); s2.a = Math.max(0, s2.a - 8);
+    }
+
+    // жалобы, нытьё по кругу
+    if (/(устал|не могу больше|всё бесит|надоело|скучно|опять)/i.test(t)) {
+      s2.i = Math.min(100, s2.i + 6);
+    }
+
+    // благодарность и извинения — греют
+    if (/(спасибо|благодар|прости|извини|ты лучшая|ты классная)/i.test(t)) {
+      s2.a = Math.min(100, s2.a + 10); s2.i = Math.max(0, s2.i - 8);
+    }
+
+    // длинное живое сообщение — ей интересно
+    if (t.length > 220) { s2.a = Math.min(100, s2.a + 6); }
+
+    // совсем короткое «ок», «да», «нет» — прохладно
+    if (t.length <= 4 && !praise) { s2.a = Math.max(0, s2.a - 3); s2.i = Math.min(100, s2.i + 2); }
+
+    // долгая тишина перед сообщением злит и остаётся осадком
+    const gap = this.gapH();
+    if (gap >= 1.5) s2.i = Math.min(100, s2.i + Math.min(45, Math.round(gap * 12)));
+    if (gap >= 4) s2.o = true;
+    if (gap >= 8) s2.i = Math.min(100, s2.i + 20);
+
+    s2.t = Date.now();
+    this.s.l = this.levelFor(gap);
     this.save();
     this.render();
   },
@@ -588,6 +643,7 @@ const mood = {
     if (bar) [...bar.children].forEach((el, i) => el.classList.toggle("on", i === l - 1));
     const nm = document.getElementById("moodName");
     if (nm) nm.textContent = MOOD_NAME[l];
+    if (bar) bar.title = "тепло " + this.s.a + " / раздражение " + this.s.i + " / тишина " + (this.gapH() < 1 ? Math.round(this.gapH() * 60) + " мин" : this.gapH().toFixed(1) + " ч");
   }
 };
 mood.load();
@@ -686,14 +742,34 @@ function nearBottom(){
   return (chat.scrollHeight - chat.scrollTop - chat.clientHeight) < 120;
 }
 
-function scrollToBottom(force){
-  if (force || nearBottom()) chat.scrollTop = chat.scrollHeight;
+// держим прокрутку там, где её оставил человек: вверх — не дёргаем вниз
+let pinned = true;
+let touchScrolling = false;
+
+function toggleScrollBtn(){
   const btn = $("scrollDown");
-  if (btn){
-    const show = (chat.scrollHeight - chat.scrollTop - chat.clientHeight) > 160;
-    btn.classList.toggle("show", !!show);
-  }
+  if (!btn) return;
+  const show = (chat.scrollHeight - chat.scrollTop - chat.clientHeight) > 160;
+  btn.classList.toggle("show", !!show);
 }
+
+function scrollToBottom(force){
+  if (force === true) pinned = true;
+  if (pinned) chat.scrollTop = chat.scrollHeight;
+  toggleScrollBtn();
+}
+
+chat.addEventListener("scroll", () => {
+  if (touchScrolling) pinned = false;
+  else pinned = nearBottom();
+  toggleScrollBtn();
+}, { passive: true });
+
+chat.addEventListener("wheel", () => { touchScrolling = true; }, { passive: true });
+chat.addEventListener("touchmove", () => { touchScrolling = true; }, { passive: true });
+chat.addEventListener("touchcancel", () => { touchScrolling = false; }, { passive: true });
+chat.addEventListener("touchend", () => { setTimeout(() => { touchScrolling = false; }, 400); }, { passive: true });
+chat.addEventListener("wheel", () => { setTimeout(() => { touchScrolling = false; }, 400); }, { passive: true });
 
 function bubble(text, kind, opts){
   const d = document.createElement("div");
@@ -728,7 +804,7 @@ function setTyping(on){
     typingEl.className = "msg her typing";
     typingEl.innerHTML = "<i></i><i></i><i></i>";
     chat.appendChild(typingEl);
-    scrollToBottom(true);
+    scrollToBottom(false);
   } else if (typingEl){
     typingEl.remove();
     typingEl = null;
@@ -1573,7 +1649,6 @@ function openSettings(){
   if ($("abilities")) $("abilities").value = store.abilities;
   if (dlg.showModal) dlg.showModal(); else dlg.setAttribute("open","");
 }
-chat.addEventListener("scroll", () => scrollToBottom(false), { passive: true });
 $("scrollDown").onclick = () => scrollToBottom(true);
 
 function refreshSoundBtn(){
