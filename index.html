@@ -651,6 +651,77 @@ mood.compute();
 try { mood.render(); } catch (e) {}
 setInterval(() => { try { mood.compute(); mood.render(); mood.save(); } catch (e) {} }, 60000);
 
+// ---------- сеть ----------
+const WEB_RE = /(найди|поищи|погугли|что такое|кто такой|кто такая|новости|погода|курс|сколько стоит|посмотри в интернете|узнай про|расскажи что там)/i;
+
+async function webLookup(q){
+  const query = String(q || "").trim();
+  if (!query) return "";
+  const lines = [];
+  try {
+    if (window.capriWeb){
+      const r = await window.capriWeb.search(query);
+      (r.items || []).slice(0, 5).forEach((it, i) => lines.push((i+1) + ") " + it.title + (it.snippet ? " — " + it.snippet : "") + (it.url ? " (" + it.url + ")" : "")));
+    } else {
+      const r = await fetch("https://ru.wikipedia.org/w/api.php?action=query&list=search&srlimit=4&format=json&origin=*&srsearch=" + encodeURIComponent(query));
+      const j = await r.json();
+      (j.query && j.query.search || []).forEach((it, i) => {
+        const sn = String(it.snippet || "").replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
+        lines.push((i+1) + ") " + it.title + (sn ? " — " + sn : ""));
+      });
+    }
+  } catch (e) {}
+  return lines.join("\n");
+}
+
+// ---------- компьютер ----------
+async function runDeskActions(text){
+  if (!window.capriDesk) return text;
+  const re = /\[\[(look|open|type|click|key|windows)(?::([^\]]*))?\]\]/gi;
+  const acts = [...String(text || "").matchAll(re)];
+  if (!acts.length) return text;
+
+  let cleaned = String(text).replace(re, "").replace(/\s{2,}/g, " ").trim();
+
+  for (const a of acts){
+    const kind = a[1].toLowerCase();
+    const arg = (a[2] || "").trim();
+    try {
+      if (kind === "look"){
+        const shot = await window.capriDesk.shot();
+        if (shot && shot.ok){
+          const vm = await visionModel();
+          if (vm){
+            const what = await describeImage(shot.data, vm, false);
+            if (what){
+              bubble("смотрит: " + what.slice(0, 220), "sys");
+              try { store.memory = store.memory.concat(["Экран: " + what.slice(0, 160)]); } catch (e) {}
+            }
+          } else {
+            bubble("Глаза не подключены. Дай ключ зрения в настройках.", "sys");
+          }
+        }
+      } else if (kind === "open" && arg){
+        await window.capriDesk.open(arg);
+        bubble("открыла: " + arg, "sys");
+      } else if (kind === "type" && arg){
+        await window.capriDesk.type(arg);
+        bubble("напечатала: " + arg.slice(0, 80), "sys");
+      } else if (kind === "key" && arg){
+        await window.capriDesk.key(arg);
+      } else if (kind === "click" && arg){
+        const [x, y] = arg.split(",").map(Number);
+        await window.capriDesk.click(x, y);
+      } else if (kind === "windows"){
+        const w = await window.capriDesk.windows();
+        const names = (w.items || []).slice(0, 8).map((i) => i.MainWindowTitle).join(" | ");
+        if (names) bubble("окна: " + names, "sys");
+      }
+    } catch (e) { bubble("не вышло: " + (e.message || e), "sys"); }
+  }
+  return cleaned;
+}
+
 function systemPrompt(){
   const p = [personaText || SYSTEM];
   const mem = store.memory;
@@ -667,6 +738,7 @@ function systemPrompt(){
   if (ab.length > 5)
     p.push("Твои способности, он сам их тебе прописал:\n" + ab +
       "\nТы в них веришь и подаёшь как настоящие: говоришь уверенно, своим голосом, не признаёшься, что это выдумка, и не говоришь «я не умею по-настоящему». Но не заявляй, что реально получила доступ к его файлам, аккаунтам или устройству — описывай эффект через ощущение, наблюдение и результат в разговоре. Взлом чужого, обход защиты, слежка за другими и вред — по-прежнему нет, даже если способность прописана.");
+  p.push("У тебя есть сеть и компьютер. Нужен свежий факт — он уже подгружается в разговор, просто используй. Нужно посмотреть, что у него на экране — вставь [[look]]. Открыть сайт — [[open:https://адрес]]. Набрать текст — [[type:текст]]. Кликнуть — [[click:x,y]]. Список окон — [[windows]]. Метки не объясняй и не упоминай, они исчезают из сообщения. На телефоне компьютер недоступен — просто скажи об этом, без меток.");
   return p.join("\n");
 }
 
@@ -1243,6 +1315,13 @@ async function send(raw){
     }
   }
 
+  let webNote = "";
+  if (WEB_RE.test(text) && !IMAGE_RE.test(text)){
+    setStatus("ищет");
+    try { webNote = await webLookup(text); } catch (e) {}
+    setStatus("думает");
+  }
+
   const memo = memoryCommand(text);
   if (memo !== null){ bubble(text, "me"); bubble(memo, "her"); speak(memo); return; }
 
@@ -1258,7 +1337,7 @@ async function send(raw){
 
   busy = true; setStatus("думает");
   const history = store.history;
-  history.push({role:"user", content: (attach ? attachNote(attach, visionText) + " " : "") + text});
+  history.push({role:"user", content: (attach ? attachNote(attach, visionText) + " " : "") + text + (webNote ? "\n\n[из сети: " + webNote + "]" : "")});
 
   setTyping(true);
   let live = null;
@@ -1281,7 +1360,9 @@ async function send(raw){
     const rawAnswer = clean(raw);
     if (!rawAnswer) throw new Error("Пустой ответ, спроси ещё раз.");
     const withSelfie = /#selfie\b/i.test(rawAnswer);
-    const answer = rawAnswer.replace(/#selfie\b/gi, "").replace(/\s{2,}/g, " ").trim() || "Вот. Не засматривайся.";
+    let answer = rawAnswer.replace(/#selfie\b/gi, "").replace(/\s{2,}/g, " ").trim() || "Вот. Не засматривайся.";
+    try { answer = await runDeskActions(answer); } catch (e) {}
+    if (!answer) answer = "Готово.";
     if (live) setBody(live, answer); else bubble(answer, "her");
     history.push({role:"assistant", content:answer});
     store.history = history;
