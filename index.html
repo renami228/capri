@@ -393,6 +393,10 @@
       <label class="chk"><input type="checkbox" id="earOn"> Слушать эфир (микрофон) — отклик на слово «Капри»</label>
       <label for="voiceSel">Голос</label>
       <select id="voiceSel"><option value="">Системный по умолчанию</option></select>
+      <label for="sinkSel">Куда говорит Капри</label>
+      <select id="sinkSel"><option value="">Системный по умолчанию</option></select>
+      <div class="row"><button class="act" id="sinkRefresh" type="button">Обновить устройства</button></div>
+      <div class="hint">Для Дискорда выбери «CABLE Input» — тогда её голос пойдёт в микрофон виртуального кабеля.</div>
       <label for="skinSel">Скин аватара</label>
       <select id="skinSel">
         <option value="base">Обычный</option>
@@ -2492,6 +2496,61 @@ setTimeout(proactiveTick, 4000);
 setTimeout(checkDates, 3000);
 setInterval(checkApps, 5 * 60000);
 setTimeout(checkApps, 15000);
+
+// ---------- вывод звука ----------
+async function listSinks(){
+  const sel = $("sinkSel");
+  if (!sel) return;
+  const saved = localStorage.getItem("capri_sink") || "";
+  try {
+    let devs = await navigator.mediaDevices.enumerateDevices();
+    let outs = devs.filter((d) => d.kind === "audiooutput");
+    if (outs.some((d) => !d.label)){
+      try {
+        const st = await navigator.mediaDevices.getUserMedia({ audio: true });
+        st.getTracks().forEach((t) => t.stop());
+        devs = await navigator.mediaDevices.enumerateDevices();
+        outs = devs.filter((d) => d.kind === "audiooutput");
+      } catch (e) {}
+    }
+    sel.innerHTML = '<option value="">Системный по умолчанию</option>';
+    outs.forEach((d) => {
+      const o = document.createElement("option");
+      o.value = d.deviceId;
+      o.textContent = d.label || ("Устройство " + d.deviceId.slice(0, 6));
+      if (d.deviceId === saved) o.selected = true;
+      sel.appendChild(o);
+    });
+  } catch (e) {}
+}
+
+async function applySink(id){
+  try {
+    const ctx = audioCtx();
+    if (ctx.setSinkId) {
+      await ctx.setSinkId(id || "");
+      return true;
+    }
+    return false;
+  } catch (e) {
+    try { toast("Устройство не подхватилось: " + (e.message || e), "err"); } catch (x) {}
+    return false;
+  }
+}
+
+$("sinkRefresh") && ($("sinkRefresh").onclick = () => listSinks());
+$("sinkSel") && ($("sinkSel").onchange = async () => {
+  const id = $("sinkSel").value;
+  localStorage.setItem("capri_sink", id);
+  await applySink(id);
+  const name = $("sinkSel").selectedOptions[0] ? $("sinkSel").selectedOptions[0].textContent : "по умолчанию";
+  bubble("Теперь говорю в «" + name + "».", "sys");
+});
+setTimeout(() => {
+  listSinks();
+  const saved = localStorage.getItem("capri_sink");
+  if (saved) applySink(saved);
+}, 1500);
 
 $("openSettings").onclick = openSettings;
 $("close").onclick = () => dlg.close();
