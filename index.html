@@ -395,7 +395,10 @@
       <select id="voiceSel"><option value="">Системный по умолчанию</option></select>
       <label for="sinkSel">Куда говорит Капри</label>
       <select id="sinkSel"><option value="">Системный по умолчанию</option></select>
-      <div class="row"><button class="act" id="sinkRefresh" type="button">Обновить устройства</button></div>
+      <div class="row">
+        <button class="act" id="sinkRefresh" type="button">Обновить устройства</button>
+        <button class="act" id="discordMode" type="button">Голос в Дискорд</button>
+      </div>
       <div class="hint">Для Дискорда выбери «CABLE Input» — тогда её голос пойдёт в микрофон виртуального кабеля.</div>
       <label for="skinSel">Скин аватара</label>
       <select id="skinSel">
@@ -2546,6 +2549,32 @@ $("sinkSel") && ($("sinkSel").onchange = async () => {
   const name = $("sinkSel").selectedOptions[0] ? $("sinkSel").selectedOptions[0].textContent : "по умолчанию";
   bubble("Теперь говорю в «" + name + "».", "sys");
 });
+$("discordMode") && ($("discordMode").onclick = async () => {
+  try {
+    let devs = await navigator.mediaDevices.enumerateDevices();
+    let outs = devs.filter((d) => d.kind === "audiooutput");
+    if (outs.some((d) => !d.label)){
+      try {
+        const st = await navigator.mediaDevices.getUserMedia({ audio: true });
+        st.getTracks().forEach((t) => t.stop());
+        devs = await navigator.mediaDevices.enumerateDevices();
+        outs = devs.filter((d) => d.kind === "audiooutput");
+      } catch (e) {}
+    }
+    const cable = outs.find((d) => /cable input|vb-audio virtual cable/i.test(d.label || ""));
+    if (!cable){
+      bubble("Кабель не нашла. Проверь, что VB-CABLE установлен.", "sys");
+      return;
+    }
+    localStorage.setItem("capri_sink", cable.deviceId);
+    const ok = await applySink(cable.deviceId);
+    if ($("sinkSel")) $("sinkSel").value = cable.deviceId;
+    bubble(ok ? "Голос ушёл в «" + (cable.label || "кабель") + "». В Дискорде выбери микрофон CABLE Output." : "Не смогла переключить вывод.", "sys");
+  } catch (e) {
+    bubble("Не вышло: " + (e.message || e), "sys");
+  }
+});
+
 setTimeout(() => {
   listSinks();
   const saved = localStorage.getItem("capri_sink");
