@@ -438,6 +438,9 @@
   /* ---------- периферийное зрение ---------- */
   .actStatus{margin:12px 0 4px;font-size:12.5px;color:#9a9a9a}
   .actStatus b{color:#fff;font-weight:600}
+  .actDigest{margin-top:10px;font:11.5px/1.5 "Consolas",monospace;color:#8f8f8f;white-space:pre-wrap;
+    border-left:2px solid rgba(255,255,255,.25);padding:2px 0 2px 10px;max-height:150px;overflow:auto}
+  .actDigest:empty{display:none}
   .actFeed{display:flex;flex-direction:column;gap:0;max-height:230px;overflow:auto;margin-top:8px;
     border:1px solid rgba(255,255,255,.12);border-radius:12px;padding:4px 10px;background:#070707}
   .actRow{display:flex;gap:10px;align-items:baseline;font-size:12px;color:#d6d6d6;
@@ -544,6 +547,7 @@
       <label class="chk"><input type="checkbox" id="actOn"> Периферийное зрение</label>
       <div class="hint">Капри видит не экран, а твои действия: какое окно в фокусе, какие сайты открыты, куда кликнул, как быстро печатаешь и какие горячие клавиши жмёшь. Сами буквы, пароли и текст на экране не читаются.</div>
       <div class="actStatus" id="actStatus">Сенсор выключен</div>
+      <div class="actDigest" id="actDigest"></div>
       <div class="actFeed" id="actFeed"><div class="actEmpty">Пока ничего не видно.</div></div>
       <div class="row"><button class="act" id="actRefresh" type="button">Обновить ленту</button></div>
       <div class="hint" id="actPcOnly" hidden>Этот режим живёт только в приложении на ПК: в браузере у страницы нет доступа к системе.</div>
@@ -1386,6 +1390,8 @@ const activity = {
       else if (!this.hookOk) status.innerHTML = "<b>Окна вижу</b>, а клавиши и клики пока не доходят.";
       else status.innerHTML = "<b>Смотрю.</b> Окна, сайты, клики, печать, горячие клавиши.";
     }
+    const dig = document.getElementById("actDigest");
+    if (dig) dig.textContent = this.on && this.digest ? "Она сейчас знает:\n" + this.digest : "";
     if (!feed) return;
     if (!this.recent.length) {
       feed.innerHTML = '<div class="actEmpty">' + (this.on ? "Пока тихо: переключи окно или кликни." : "Пока ничего не видно.") + "</div>";
