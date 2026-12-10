@@ -1,4 +1,4 @@
-const CACHE = "capri-v5";
+﻿const CACHE = "capri-v6";
 const ASSETS = [
   "./",
   "./index.html",
@@ -60,3 +60,4 @@ self.addEventListener("fetch", (e) => {
     }).catch(() => caches.match("./offline.html")))
   );
 });
+

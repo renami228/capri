@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Капри</title>
-<meta name="theme-color" content="#0a0612">
+<meta name="theme-color" content="#000000">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon-192.png" type="image/png">
 <link rel="apple-touch-icon" href="icon-192.png">
@@ -338,6 +338,102 @@
     footer{padding:12px 12% 18px}
     #attachPreview{margin:0 12% 8px}
   }
+
+  /* ================= ЧЁРНАЯ ТЕМА ================= */
+  :root{
+    --bg:#000; --bg2:#000; --panel:#0a0a0a; --panel2:#101010;
+    --line:rgba(255,255,255,.28); --line-soft:rgba(255,255,255,.12);
+    --accent:#fff; --accent-soft:#e8e8e8; --cyan:#fff; --green:#fff;
+    --text:#fff; --dim:#a3a3a3; --dim2:#707070; --glow:none;
+  }
+  body{background:#000;color:#fff}
+  body::before,body::after{display:none}
+  header{background:#000;border-bottom:1px solid rgba(255,255,255,.14);backdrop-filter:none}
+  h1{color:#fff;text-shadow:none;letter-spacing:2.4px}
+  .brand{min-width:0}
+  .sub{color:#8f8f8f}
+  .sub .dot{background:#fff;box-shadow:none}
+  .sub.busy .dot{background:#fff;box-shadow:none}
+  .avatar{border-color:rgba(255,255,255,.55)!important;box-shadow:none!important;background:#000}
+  .avatar img{filter:grayscale(.2) contrast(1.05)}
+  .moodname{color:#9a9a9a!important}
+  .moodbar i{background:rgba(255,255,255,.16)}
+  .moodbar i.on{background:#fff!important;box-shadow:none!important}
+  .eq i{background:#5f5f5f!important;animation:none;height:6px}
+  .icon-btn{background:#000;border:1px solid rgba(255,255,255,.22);color:#fff}
+  .icon-btn:hover{background:#111;border-color:#fff;color:#fff}
+  main{background:#000}
+  .day{color:#6b6b6b}
+  .msg{background:#fff;color:#0a0a0a;border:1px solid #fff;box-shadow:none}
+  .msg .time{color:#7a7a7a}
+  .msg.her{background:#fff;color:#0a0a0a}
+  .msg.me{background:#000;color:#fff;border:1px solid rgba(255,255,255,.35);box-shadow:none}
+  .msg.me .time{color:#8a8a8a}
+  .msg.sys{background:transparent;color:#8a8a8a;border:none}
+  .msg.typing{background:#0a0a0a;border:1px solid rgba(255,255,255,.2)}
+  .msg.typing i{background:#fff}
+  .msg.pic .play{color:#fff;text-shadow:none}
+  .msg .retry{color:#fff;border-color:rgba(255,255,255,.35)}
+  footer{background:#000;border-top:1px solid rgba(255,255,255,.14);backdrop-filter:none}
+  .composer{background:#0a0a0a;border:1px solid rgba(255,255,255,.18);border-radius:16px}
+  .composer:focus-within{border-color:#fff;box-shadow:none}
+  #text{color:#fff}
+  #text::placeholder{color:#6e6e6e}
+  .round{color:#cfcfcf}
+  .round:hover{background:#141414;color:#fff}
+  #send{background:#fff;color:#000;box-shadow:none}
+  #mic.rec{background:#fff;color:#000;box-shadow:none}
+  #scrollDown{background:#000;border:1px solid rgba(255,255,255,.25);color:#fff;box-shadow:none}
+  .toast{background:#000;border:1px solid rgba(255,255,255,.25);color:#fff;box-shadow:0 8px 24px #000}
+  .toast.err{border-color:#fff;color:#ff9c9c}
+  .toast.ok{border-color:#fff;color:#fff}
+  #attachPreview{background:#0a0a0a;border-color:rgba(255,255,255,.18)}
+  #attachPreview button{color:#fff;border-color:rgba(255,255,255,.25)}
+  dialog{background:#000;border:1px solid rgba(255,255,255,.2);box-shadow:0 24px 70px #000}
+  dialog::backdrop{background:rgba(0,0,0,.84);backdrop-filter:blur(2px)}
+  .dlg-head{border-bottom:1px solid rgba(255,255,255,.12)}
+  .dlg-head h3{color:#fff;letter-spacing:2px}
+  .tabs{overflow-x:auto;flex-wrap:nowrap;-webkit-overflow-scrolling:touch;scrollbar-width:none}
+  .tabs::-webkit-scrollbar{display:none}
+  .tab{border:1px solid rgba(255,255,255,.18);color:#9a9a9a;white-space:nowrap}
+  .tab.active{border-color:#fff;color:#000;background:#fff}
+  .dlg-body{max-height:64vh}
+  input[type=password],input[type=text],select,textarea{background:#0a0a0a;color:#fff;border:1px solid rgba(255,255,255,.18)}
+  .act{border-color:rgba(255,255,255,.25);color:#fff;background:#000}
+  .act:hover{background:#141414}
+  label{color:#9a9a9a}
+  .hint{color:#7d7d7d}
+  .chk{color:#dcdcdc}
+  *::-webkit-scrollbar-thumb{background:rgba(255,255,255,.22)}
+  body[data-mode="teto"]{--bg:#000;--bg2:#000;--panel:#0a0a0a;--panel2:#101010;
+    --line:rgba(255,255,255,.25);--line-soft:rgba(255,255,255,.1);--accent:#fff;--accent-soft:#e6e6e6;
+    --cyan:#bfbfbf;--green:#fff;--text:#fff;--dim:#a3a3a3;--dim2:#707070}
+  body[data-mode="teto"] header{background:#000}
+  body[data-mode="teto"] .msg.me{background:#000;border-color:rgba(255,255,255,.35)}
+  body[data-mode="teto"] .brand h1{background:none;-webkit-text-fill-color:#fff;color:#fff;filter:none}
+  .msg.her.teto{border-color:#fff}
+  .msg.her.teto::before{color:#000;background:#fff;border-color:#fff}
+  .modeList{display:flex;flex-direction:column;gap:8px;margin-top:6px}
+  .modeBtn{display:flex;align-items:center;justify-content:space-between;gap:10px;width:100%;
+    padding:12px 14px;border-radius:12px;border:1px solid rgba(255,255,255,.18);background:#000;color:#fff;
+    font:inherit;font-size:13.5px;cursor:pointer;text-align:left;transition:.15s}
+  .modeBtn small{color:#8a8a8a;font-size:11px;display:block;margin-top:2px;line-height:1.35}
+  .modeBtn.on{border-color:#fff;background:#fff;color:#000}
+  .modeBtn.on small{color:#4a4a4a}
+  .modeBtn .mark{font-size:10.5px;letter-spacing:1px;text-transform:uppercase;opacity:.55;white-space:nowrap}
+  .modeBtn.on .mark{opacity:1}
+  @media (max-width:430px){
+    header{padding:12px 12px 10px;gap:10px}
+    h1{font-size:12px;letter-spacing:2px}
+    .avatar{width:42px;height:42px;flex:0 0 42px;border-radius:11px}
+    .icon-btn{width:34px;height:34px;border-radius:9px}
+    .eq{display:none}
+    main{padding:12px 12px 6px}
+    .msg{max-width:92%}
+    dialog{width:96vw;max-height:92vh}
+    .dlg-body{max-height:66vh;padding:10px 14px 16px}
+    .tabs{padding:10px 12px 0}
+  }
 </style>
 </head>
 <body>
@@ -347,11 +443,6 @@
     <h1>// CAPRI :: ЛИНИЯ</h1>
     <div class="sub" id="statusWrap"><span class="dot"></span><span id="status">в сети</span></div>
     <div class="moodrow"><span class="moodname" id="moodName">обычное</span><div class="moodbar" id="moodBar"><i></i><i></i><i></i><i></i><i></i></div></div>
-  </div>
-  <div class="who" id="who">
-    <button data-mode="capri" class="on">Капри</button>
-    <button data-mode="teto">Тето</button>
-    <button data-mode="group">Втроём</button>
   </div>
   <div class="grow"></div>
   <div class="eq" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div>
@@ -381,14 +472,33 @@
     <button class="icon-btn" id="close" aria-label="Закрыть">✕</button>
   </div>
   <div class="tabs" id="tabs">
-    <button class="tab active" data-tab="voice">Голос</button>
+    <button class="tab active" data-tab="chats">Чаты</button>
+    <button class="tab" data-tab="voice">Голос</button>
     <button class="tab" data-tab="keys">Ключи</button>
     <button class="tab" data-tab="eye">Зрение</button>
     <button class="tab" data-tab="mem">Память</button>
     <button class="tab" data-tab="about">О себе</button>
   </div>
   <div class="dlg-body">
-    <div class="pane active" id="pane-voice">
+    <div class="pane active" id="pane-chats">
+      <div class="hint" style="margin:2px 0 12px">С кем сейчас говорить. У каждого режима своя переписка.</div>
+      <div class="modeList" id="modeButtons">
+        <button class="modeBtn" data-mode="capri" type="button">
+          <span>Капри<small>эджраннерша: резкая, с матами по разрешению</small></span>
+          <span class="mark">переписка</span>
+        </button>
+        <button class="modeBtn" data-mode="teto" type="button">
+          <span>Тето<small>тихая и добрая, никогда не матерится</small></span>
+          <span class="mark">переписка</span>
+        </button>
+        <button class="modeBtn" data-mode="group" type="button">
+          <span>Втроём<small>отвечают обе в одном чате</small></span>
+          <span class="mark">общий</span>
+        </button>
+      </div>
+    </div>
+
+    <div class="pane" id="pane-voice">
       <label class="chk"><input type="checkbox" id="ttsOn"> Озвучивать ответы</label>
       <label class="chk"><input type="checkbox" id="earOn"> Слушать эфир (микрофон) — отклик на слово «Капри»</label>
       <label for="voiceSel">Голос</label>
@@ -603,8 +713,8 @@ function tetoPrompt(){
   const p = [tetoText || "Ты Тето. Добрая, спокойная, без матов. Отвечай коротко и тепло."];
   const mem = store.memory;
   if (mem.length) p.push("Что ты помнишь о нём: " + mem.join("; ") + ".");
-  const facts = factsLoad();
-  if (facts.length) p.push("Заметки о нём: " + facts.slice(-12).join("; ") + ".");
+  const facts = relevantFacts(lastUserText, 10);
+  if (facts.length) p.push("Заметки о нём: " + facts.join("; ") + ".");
   const keys = String(localStorage.getItem("capri_keys") || "").trim();
   if (keys) p.push("Ключевое: " + keys);
   const prof = String(localStorage.getItem("capri_profile") || "").trim();
@@ -1122,6 +1232,67 @@ async function runDeskActions(text){
   return cleaned;
 }
 
+// ---------- релевантная память ----------
+let lastUserText = "";
+
+const STOP3 = new Set(["это","вот","как","что","где","для","под","над","без","про","при","там","тут","ещё","уже","всё","мне","тебе","его","они","или","нет","кто","чем","тем","так","все","нас","вас","без"]);
+
+function wordsOf(text){
+  const raw = String(text || "").toLowerCase().match(/[а-яёa-z0-9]+/gi) || [];
+  return raw.filter((w) => w.length >= 4 || (w.length === 3 && !STOP3.has(w))).slice(0, 24);
+}
+
+function stemOf(w){
+  return w.slice(0, Math.min(5, w.length));
+}
+
+function matchCount(stems, text){
+  const toks = String(text || "").toLowerCase().match(/[а-яёa-z0-9]+/gi) || [];
+  let hit = 0;
+  stems.forEach((s) => { if (toks.some((t) => t.startsWith(s))) hit++; });
+  return hit;
+}
+
+function relevantFacts(text, limit){
+  const facts = factsLoad();
+  if (!facts.length) return [];
+  const stems = wordsOf(text).map(stemOf);
+  if (!stems.length) return facts.slice(-(limit || 12));
+  const scored = facts.map((f) => ({ f, sc: matchCount(stems, f) * 2 }))
+    .filter((x) => x.sc > 0).sort((a, b) => b.sc - a.sc);
+  const top = scored.slice(0, limit || 12).map((x) => x.f);
+  const tail = facts.slice(-8);
+  return [...new Set([...top, ...tail])].slice(0, (limit || 12) + 4);
+}
+
+function recallLines(text, limit){
+  const stems = wordsOf(text).map(stemOf).filter((s, i, a) => a.indexOf(s) === i);
+  if (!stems.length) return [];
+  const lim = limit || 2;
+  const hist = store.history || [];
+  const upto = Math.max(0, hist.length - 6);
+  const cand = [];
+  for (let i = 0; i < upto; i++){
+    const m = hist[i];
+    if (!m || m.role !== "user") continue;
+    const hit = matchCount(stems, m.content);
+    if (hit < 2) {
+      // разрешаем одно точное слово, если оно длинное и редкое
+      const long = stems.some((st) => st.length >= 5 && String(m.content).toLowerCase().includes(st));
+      if (!(hit === 1 && long)) continue;
+    }
+    const next = hist[i + 1];
+    const line = "он: " + String(m.content).slice(0, 110) +
+      (next && next.role === "assistant" ? " / ты: " + String(next.content).replace(/^Тето:\s*/, "").slice(0, 110) : "");
+    cand.push({ hit, line });
+  }
+  cand.sort((a, b) => a.hit - b.hit);
+  const out = cand.slice(-lim).map((x) => x.line);
+  const fromMem = (store.memory || []).filter((s) => matchCount(stems, s) >= 2).slice(-1);
+  fromMem.forEach((s) => out.push("из твоих записей: " + String(s).slice(0, 140)));
+  return out.slice(0, lim + 1);
+}
+
 function systemPrompt(){
   const p = [personaText || SYSTEM];
   const mem = store.memory;
@@ -1138,8 +1309,10 @@ function systemPrompt(){
   if (keys) p.push("Ключевое, что нельзя забывать: " + keys);
   const prof = String(localStorage.getItem("capri_profile") || "").trim();
   if (prof) p.push("Профиль человека: " + prof);
-  const facts = factsLoad();
-  if (facts.length) p.push("Твои заметки о нём: " + facts.slice(-15).join("; ") + ".");
+  const facts = relevantFacts(lastUserText, 12);
+  if (facts.length) p.push("Твои заметки о нём: " + facts.join("; ") + ".");
+  const recall = recallLines(lastUserText, 2);
+  if (recall.length) p.push("Вы уже говорили об этом: " + recall.join(" || ") + ". Можешь вспомнить вслух.");
   const ab = String(store.abilities || abilitiesText || "").replace(/<!--[\s\S]*?-->/g, "").trim();
   if (ab.length > 5)
     p.push("Твои способности, он сам их тебе прописал:\n" + ab +
@@ -1819,6 +1992,7 @@ async function send(raw){
   }
 
   busy = true; setStatus("думает");
+  lastUserText = text;
   const history = store.history;
   history.push({role:"user", content: (attach ? attachNote(attach, visionText) + " " : "") + text + (webNote ? "\n\n[из сети: " + webNote + "]" : "")});
 
@@ -2454,14 +2628,16 @@ function switchMode(m){
   if (face) face.src = m === "teto" ? "teto.png" : "her-good.png";
   const title = document.querySelector(".brand h1");
   if (title) title.textContent = m === "teto" ? "// ТЕТО :: ЛИНИЯ" : (m === "group" ? "// CAPRI + ТЕТО" : "// CAPRI :: ЛИНИЯ");
-  document.querySelectorAll("#who button").forEach((b) => b.classList.toggle("on", b.dataset.mode === m));
+  document.querySelectorAll("#modeButtons button").forEach((b) => b.classList.toggle("on", b.dataset.mode === m));
   renderHistory();
+  const dlg = document.getElementById("settings");
+  if (dlg && dlg.open) { try { dlg.close(); } catch (e) {} }
 }
 
-document.querySelectorAll("#who button").forEach((b) => {
+document.querySelectorAll("#modeButtons button").forEach((b) => {
   b.onclick = () => switchMode(b.dataset.mode);
 });
-document.querySelectorAll("#who button").forEach((b) => b.classList.toggle("on", b.dataset.mode === store.mode));
+document.querySelectorAll("#modeButtons button").forEach((b) => b.classList.toggle("on", b.dataset.mode === store.mode));
 document.body.dataset.mode = store.mode;
 (function(){
   const f = document.getElementById("face");
