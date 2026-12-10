@@ -434,6 +434,20 @@
     .dlg-body{max-height:66vh;padding:10px 14px 16px}
     .tabs{padding:10px 12px 0}
   }
+
+  /* ---------- периферийное зрение ---------- */
+  .actStatus{margin:12px 0 4px;font-size:12.5px;color:#9a9a9a}
+  .actStatus b{color:#fff;font-weight:600}
+  .actFeed{display:flex;flex-direction:column;gap:0;max-height:230px;overflow:auto;margin-top:8px;
+    border:1px solid rgba(255,255,255,.12);border-radius:12px;padding:4px 10px;background:#070707}
+  .actRow{display:flex;gap:10px;align-items:baseline;font-size:12px;color:#d6d6d6;
+    padding:7px 0;border-bottom:1px solid rgba(255,255,255,.07)}
+  .actRow:last-child{border-bottom:none}
+  .actRow time{flex:0 0 44px;color:#6b6b6b;font:11px/1.4 "Consolas",monospace}
+  .actRow span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .actRow.k-focus span{color:#fff}
+  .actRow.k-ignored span{color:#777}
+  .actEmpty{font-size:12px;color:#777;padding:10px 0}
 </style>
 </head>
 <body>
@@ -475,6 +489,7 @@
     <button class="tab active" data-tab="chats">Чаты</button>
     <button class="tab" data-tab="voice">Голос</button>
     <button class="tab" data-tab="keys">Ключи</button>
+    <button class="tab" data-tab="live">Периферия</button>
     <button class="tab" data-tab="eye">Зрение</button>
     <button class="tab" data-tab="mem">Память</button>
     <button class="tab" data-tab="about">О себе</button>
@@ -523,6 +538,16 @@
       <input id="voiceRate" type="range" min="0.8" max="1.4" step="0.05" value="1.05">
       <div class="row"><button class="act" id="ttsTest" type="button">Проверить голос</button></div>
       <div class="hint">Голос синтезируется в сети и обрабатывается на устройстве. Если сети нет — ответит системный голос. Громкость — кнопками устройства.</div>
+    </div>
+
+    <div class="pane" id="pane-live">
+      <label class="chk"><input type="checkbox" id="actOn"> Периферийное зрение</label>
+      <div class="hint">Капри видит не экран, а твои действия: какое окно в фокусе, какие сайты открыты, куда кликнул, как быстро печатаешь и какие горячие клавиши жмёшь. Сами буквы, пароли и текст на экране не читаются.</div>
+      <div class="actStatus" id="actStatus">Сенсор выключен</div>
+      <div class="actFeed" id="actFeed"><div class="actEmpty">Пока ничего не видно.</div></div>
+      <div class="row"><button class="act" id="actRefresh" type="button">Обновить ленту</button></div>
+      <div class="hint" id="actPcOnly" hidden>Этот режим живёт только в приложении на ПК: в браузере у страницы нет доступа к системе.</div>
+      <div class="hint" id="actHint">Наблюдения идут только на этот компьютер, никуда не отправляются и стираются при выходе из приложения.</div>
     </div>
 
     <div class="pane" id="pane-keys">
@@ -711,6 +736,8 @@ async function loadTeto(){
 
 function tetoPrompt(){
   const p = [tetoText || "Ты Тето. Добрая, спокойная, без матов. Отвечай коротко и тепло."];
+  if (activity.on && activity.digest)
+    p.push("Рядом он, за компьютером, и ты краем глаза видишь: " + activity.digest + " Не пересказывай это списком, просто будь в курсе.");
   const mem = store.memory;
   if (mem.length) p.push("Что ты помнишь о нём: " + mem.join("; ") + ".");
   const facts = relevantFacts(lastUserText, 10);
@@ -1293,6 +1320,87 @@ function recallLines(text, limit){
   return out.slice(0, lim + 1);
 }
 
+
+// ---------- периферийное зрение (только ПК) ----------
+const activity = {
+  api: (typeof window !== "undefined" && window.capriActivity) ? window.capriActivity : null,
+  on: false,
+  digest: "",
+  recent: [],
+  hookOk: null,
+  lastAt: 0,
+  timer: null,
+  init(){
+    if (!this.api) {
+      const only = document.getElementById("actPcOnly");
+      if (only) only.hidden = false;
+      const box = document.getElementById("actOn");
+      if (box) { box.disabled = true; box.checked = false; }
+      this.render();
+      return;
+    }
+    const box = document.getElementById("actOn");
+    if (box) {
+      box.onchange = () => this.toggle(box.checked);
+    }
+    const btn = document.getElementById("actRefresh");
+    if (btn) btn.onclick = () => this.refresh(true);
+    this.api.onEvent(() => { this.lastAt = Date.now(); });
+    this.refresh();
+    if (this.timer) clearInterval(this.timer);
+    this.timer = setInterval(() => this.refresh(), 6000);
+  },
+  refresh(force){
+    if (!this.api) return;
+    this.api.get().then((d) => {
+      const st = (d && d.status) || {};
+      this.on = !!st.enabled;
+      this.hookOk = st.hookOk;
+      this.lastAt = st.lastEventAt || this.lastAt;
+      this.recent = (d && d.recent) || [];
+      this.digest = (d && d.digest) || "";
+      const box = document.getElementById("actOn");
+      if (box && document.activeElement !== box) box.checked = this.on;
+      this.render();
+      if (force) toast(this.on ? "Вижу всё, что делаешь" : "Наблюдение выключено");
+    }).catch(() => {});
+  },
+  toggle(on){
+    if (!this.api) return;
+    this.api.set(!!on).then(() => {
+      this.refresh();
+      toast(on ? "Периферия включена" : "Периферия выключена");
+    }).catch(() => {});
+  },
+  fmtTime(ts){
+    try {
+      return new Date(ts).toLocaleTimeString("ru-RU", { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+    } catch (e) { return ""; }
+  },
+  render(){
+    const status = document.getElementById("actStatus");
+    const feed = document.getElementById("actFeed");
+    if (status) {
+      if (!this.api) status.innerHTML = "<b>Только на ПК</b>";
+      else if (!this.on) status.innerHTML = "<b>Выключено.</b> Включи галочку — она начнёт видеть, чем ты занят.";
+      else if (!this.hookOk) status.innerHTML = "<b>Окна вижу</b>, а клавиши и клики пока не доходят.";
+      else status.innerHTML = "<b>Смотрю.</b> Окна, сайты, клики, печать, горячие клавиши.";
+    }
+    if (!feed) return;
+    if (!this.recent.length) {
+      feed.innerHTML = '<div class="actEmpty">' + (this.on ? "Пока тихо: переключи окно или кликни." : "Пока ничего не видно.") + "</div>";
+      return;
+    }
+    const rows = this.recent.slice(-14).reverse().map((e) => {
+      const cls = e.kind === "focus" ? "k-focus" : "";
+      return '<div class="actRow ' + cls + '"><time>' + this.fmtTime(e.at) + "</time><span>" +
+        String(e.text || "").replace(/[<>&]/g, (c) => ({ "<": "&lt;", ">": "&gt;", "&": "&amp;" }[c])) +
+        "</span></div>";
+    });
+    feed.innerHTML = rows.join("");
+  }
+};
+
 function systemPrompt(){
   const p = [personaText || SYSTEM];
   const mem = store.memory;
@@ -1313,6 +1421,9 @@ function systemPrompt(){
   if (facts.length) p.push("Твои заметки о нём: " + facts.join("; ") + ".");
   const recall = recallLines(lastUserText, 2);
   if (recall.length) p.push("Вы уже говорили об этом: " + recall.join(" || ") + ". Можешь вспомнить вслух.");
+  if (activity.on && activity.digest)
+    p.push("Ты краем глаза видишь, чем он занят прямо сейчас (это настоящие наблюдения, не догадки):\n" + activity.digest +
+      "\nМожешь ввернуть наблюдение в разговор по-человечески, но не перечисляй всё списком и не комментируй каждый шаг. Не говори про сенсор, режим или слежку — просто знай это.");
   const ab = String(store.abilities || abilitiesText || "").replace(/<!--[\s\S]*?-->/g, "").trim();
   if (ab.length > 5)
     p.push("Твои способности, он сам их тебе прописал:\n" + ab +
@@ -2441,6 +2552,9 @@ function activateTab(name){
   document.querySelectorAll(".tab").forEach((t) => t.classList.toggle("active", t.dataset.tab === name));
   document.querySelectorAll(".pane").forEach((p) => p.classList.toggle("active", p.id === "pane-" + name));
   if (name === "mem") renderMemList();
+  if (name === "live") activity.refresh();
+  const saveBtn = document.getElementById("save");
+  if (saveBtn) saveBtn.hidden = name !== "voice";
   if (name === "about") renderStats();
 }
 document.querySelectorAll(".tab").forEach((t) => { t.onclick = () => activateTab(t.dataset.tab); });
@@ -2670,6 +2784,7 @@ function applySkin(){
 applySkin();
 $("skinSel") && ($("skinSel").value = localStorage.getItem("capri_skin") || "base");
 $("skinSel") && ($("skinSel").onchange = () => { localStorage.setItem("capri_skin", $("skinSel").value); applySkin(); });
+activity.init();
 setInterval(proactiveTick, 60000);
 setTimeout(proactiveTick, 4000);
 setTimeout(checkDates, 3000);
