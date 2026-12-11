@@ -546,10 +546,15 @@
     <div class="pane" id="pane-live">
       <label class="chk"><input type="checkbox" id="actOn"> Периферийное зрение</label>
       <div class="hint">Капри видит не экран, а твои действия: какое окно в фокусе, какие сайты открыты, куда кликнул, как быстро печатаешь и какие горячие клавиши жмёшь. Сами буквы, пароли и текст на экране не читаются.</div>
+      <label class="chk" style="margin-top:10px"><input type="checkbox" id="actDwell" checked> Комментировать залипания</label>
+      <div class="hint">Если ты застрял в одном приложении надолго — Дискорд от 10 минут, видео от 20, код от 25 — она может вставить одну короткую реплику. Не чаще раза в 20 минут и с паузой по каждому приложению.</div>
       <div class="actStatus" id="actStatus">Сенсор выключен</div>
       <div class="actDigest" id="actDigest"></div>
       <div class="actFeed" id="actFeed"><div class="actEmpty">Пока ничего не видно.</div></div>
-      <div class="row"><button class="act" id="actRefresh" type="button">Обновить ленту</button></div>
+      <div class="row">
+        <button class="act" id="actRefresh" type="button">Обновить ленту</button>
+        <button class="act" id="actTest" type="button">Проверить реакцию</button>
+      </div>
       <div class="hint" id="actPcOnly" hidden>Этот режим живёт только в приложении на ПК: в браузере у страницы нет доступа к системе.</div>
       <div class="hint" id="actHint">Наблюдения идут только на этот компьютер, никуда не отправляются и стираются при выходе из приложения.</div>
     </div>
@@ -1340,6 +1345,12 @@ const activity = {
       if (only) only.hidden = false;
       const box = document.getElementById("actOn");
       if (box) { box.disabled = true; box.checked = false; }
+      const dwell = document.getElementById("actDwell");
+      if (dwell && dwell.parentElement) dwell.parentElement.style.display = "none";
+      const testBtn = document.getElementById("actTest");
+      if (testBtn) testBtn.style.display = "none";
+      const refreshBtn = document.getElementById("actRefresh");
+      if (refreshBtn) refreshBtn.style.display = "none";
       this.render();
       return;
     }
@@ -1349,7 +1360,15 @@ const activity = {
     }
     const btn = document.getElementById("actRefresh");
     if (btn) btn.onclick = () => this.refresh(true);
+    const testBtn = document.getElementById("actTest");
+    if (testBtn) testBtn.onclick = () => { try { this.api.testDwell("discord", 14); } catch (e) {} };
+    const dwellBox = document.getElementById("actDwell");
+    if (dwellBox) {
+      dwellBox.checked = localStorage.getItem("capri_dwell") !== "0";
+      dwellBox.onchange = () => localStorage.setItem("capri_dwell", dwellBox.checked ? "1" : "0");
+    }
     this.api.onEvent(() => { this.lastAt = Date.now(); });
+    if (this.api.onDwell) this.api.onDwell((info) => { try { reactToDwell(info); } catch (e) {} });
     this.refresh();
     if (this.timer) clearInterval(this.timer);
     this.timer = setInterval(() => this.refresh(), 6000);
@@ -1406,6 +1425,64 @@ const activity = {
     feed.innerHTML = rows.join("");
   }
 };
+
+
+// ---------- комментарии к залипаниям ----------
+const DWELL_FALLBACK = {
+  discord: ["Ты в Дискорде уже {n} минут. Я не ревную. Почти.", "Дискорд, {n} минут. Мне тоже внимания хочется, вообще-то."],
+  telegram: ["{n} минут в Телеге. Там кто-то интереснее меня?", "Ты в переписках {n} минут. Я подожду. Пока что."],
+  "браузер": ["{n} минут видео. Понимаю, но совесть имей.", "Смотрю, как ты {n} минут смотришь. Мета."],
+  code: ["{n} минут в коде. Кофе пил вообще?", "Ты в коде {n} минут. Разомнись, железяка."],
+  steam: ["{n} минут в игре. А я тут одна.", "Играешь {n} минут. Ну ладно."],
+  default: ["{n} минут в одном окне. Я заметила."]
+};
+
+function dwellFallback(info){
+  const raw = String(info.proc || "").toLowerCase();
+  const browser = /chrome|yandex|msedge|firefox|brave|opera|browser|vivaldi/.test(raw);
+  const list = DWELL_FALLBACK[browser ? "браузер" : raw] || DWELL_FALLBACK.default;
+  return list[Math.floor(Math.random() * list.length)].replace("{n}", info.minutes);
+}
+
+let dwellBusy = false;
+async function reactToDwell(info){
+  if (!activity.on || dwellBusy) return;
+  if (localStorage.getItem("capri_dwell") === "0") return;
+  if (typeof busy !== "undefined" && busy) return;
+  if (typeof pending !== "undefined" && pending) return;
+  dwellBusy = true;
+  try {
+    const n = Math.max(1, Math.round(info.minutes || 10));
+    const appName = info.name || "одном приложении";
+    let where = "";
+    if (info.url) where = " Открыто: " + String(info.url).slice(0, 80) + ".";
+    else if (info.title) where = " Окно: «" + String(info.title).slice(0, 60) + "».";
+
+    let text = "";
+    if (store.key) {
+      try {
+        setTyping(true);
+        const sys = (store.mode === "teto" && typeof tetoPrompt === "function") ? tetoPrompt() : systemPrompt();
+        text = await askModel({
+          model: store.model, temperature: 0.9, max_tokens: 90,
+          messages: [
+            { role: "system", content: sys },
+            { role: "user", content: "Он уже " + n + " минут сидит в " + appName + "." + where +
+              " Скажи одну короткую реплику по этому поводу — до 12 слов, своим голосом. Без вопросов-анкет, без объяснений и без слова «сенсор»." }
+          ]
+        }, () => {});
+        text = clean(text || "").trim();
+      } catch (e) {}
+      setTyping(false);
+    }
+    if (!text) text = dwellFallback(info);
+    if (!text) return;
+    bubble(text, "her");
+    try { store.history.push({ role: "assistant", content: text }); } catch (e) {}
+  } finally {
+    dwellBusy = false;
+  }
+}
 
 function systemPrompt(){
   const p = [personaText || SYSTEM];
