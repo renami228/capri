@@ -518,6 +518,7 @@
 
     <div class="pane" id="pane-voice">
       <label class="chk"><input type="checkbox" id="ttsOn"> Озвучивать ответы</label>
+      <label class="chk"><input type="checkbox" id="voiceFallback"> Если её голос не пришёл — читать системным голосом</label>
       <label class="chk"><input type="checkbox" id="earOn"> Слушать эфир (микрофон) — отклик на слово «Капри»</label>
       <label for="voiceSel">Голос</label>
       <select id="voiceSel"><option value="">Системный по умолчанию</option></select>
@@ -1524,11 +1525,22 @@ const ERR_TEXT = {
 };
 
 async function askModel(payload, onDelta){
-  const r = await fetch(API_BASE + "/chat/completions", {
-    method: "POST",
-    headers: { "Content-Type": "application/json", "Authorization": "Bearer " + store.key },
-    body: JSON.stringify(Object.assign({}, payload, { stream: true }))
-  });
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => { try { ctrl.abort(); } catch (e) {} }, 60000);
+  let r;
+  try {
+    r = await fetch(API_BASE + "/chat/completions", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "Authorization": "Bearer " + store.key },
+      body: JSON.stringify(Object.assign({}, payload, { stream: true })),
+      signal: ctrl.signal
+    });
+  } catch (err) {
+    clearTimeout(timer);
+    if (err && err.name === "AbortError") throw new Error("Модель не ответила за минуту. Попробуй ещё раз.");
+    throw err;
+  }
+  clearTimeout(timer);
   if (!r.ok) throw new Error(ERR_TEXT[r.status] || ("Сервер ответил ошибкой " + r.status));
 
   const ctype = r.headers.get("content-type") || "";
@@ -1708,7 +1720,10 @@ function audioCtx(){
   return actx;
 }
 
+let speakGen = 0;
+
 function stopSpeaking(){
+  speakGen++;
   if (currentSrc){ try { currentSrc.stop(); } catch(e){} currentSrc = null; }
   if (synth) synth.cancel();
 }
@@ -1802,10 +1817,17 @@ function playMono(x, sr){
   });
 }
 
-async function speakCapri(text){
-  for (const part of splitSpeech(text, 170)){
-    const buf = await rvAudio(part);
+async function speakCapri(text, gen){
+  const parts = splitSpeech(text, 120);
+  if (!parts.length) return;
+  let pending = rvAudio(parts[0]).catch(() => null);
+  for (let i = 0; i < parts.length; i++){
+    const buf = await pending;
+    if (gen !== undefined && gen !== speakGen) return;
+    if (!buf) throw new Error("voice chunk failed");
+    pending = i + 1 < parts.length ? rvAudio(parts[i + 1]).catch(() => null) : null;
     await playMono(applyFx(bufferToMono(buf), buf.sampleRate, store.fx), buf.sampleRate);
+    if (gen !== undefined && gen !== speakGen) return;
   }
 }
 
@@ -1882,16 +1904,20 @@ function speak(text){
   if (!text || store.tts !== "1") return;
   if (document.body.dataset.mode === "teto") return;
   stopSpeaking();
+  const gen = ++speakGen;
   avatar.classList.add("speaking");
   setStatus("говорит");
   const line = moodVoice(text);
-  const done = () => { avatar.classList.remove("speaking"); setStatus("в сети"); };
+  const done = () => { if (gen === speakGen){ avatar.classList.remove("speaking"); setStatus("в сети"); } };
   try { voicePrelude(); } catch (e) {}
-  const start = () => speakCapri(line).then(done).catch(e => {
-    console.warn("Голос Капри не сработал, перехожу на системный:", e);
-    speakSystem(line).finally(done);
+  const allowFallback = localStorage.getItem("capri_voice_fallback") === "1";
+  const start = () => speakCapri(line, gen).then(done).catch(e => {
+    if (gen !== speakGen) return done();
+    console.warn("Голос Капри не пришёл:", e);
+    if (allowFallback) speakSystem(line).finally(done);
+    else done();
   });
-  setTimeout(start, 180);
+  setTimeout(() => { if (gen === speakGen) start(); }, 60);
 }
 
 const Rec = window.SpeechRecognition || window.webkitSpeechRecognition;
@@ -2222,8 +2248,20 @@ async function send(raw){
       }));
     } catch (e) {}
 
-    const rawAnswer = clean(raw);
-    if (!rawAnswer) throw new Error("Пустой ответ, спроси ещё раз.");
+    let rawAnswer = clean(raw);
+    try { localStorage.setItem("capri_last_raw", String(raw || "").slice(0, 400)); } catch (e) {}
+    if (!rawAnswer){
+      try {
+        const retryRaw = await askModel({
+          model: store.model, temperature: 0.95, max_tokens: 500,
+          messages: [...trimHistory(history),
+            { role: "user", content: "Ответь обычным текстом, без ремарок в скобках и без «…». Просто скажи что-нибудь по-человечески." }]
+        }, () => {});
+        rawAnswer = clean(retryRaw);
+        try { localStorage.setItem("capri_last_raw", String(retryRaw || "").slice(0, 400)); } catch (e) {}
+      } catch (e) {}
+    }
+    if (!rawAnswer) rawAnswer = "Я тут. Зависла на секунду — повтори?";
     const withSelfie = /#selfie\b/i.test(rawAnswer);
     let answer = rawAnswer.replace(/#selfie\b/gi, "").replace(/\s{2,}/g, " ").trim() || "Вот. Не засматривайся.";
     try { answer = await runDeskActions(answer); } catch (e) {}
@@ -2596,6 +2634,10 @@ function openSettings(){
   $("vmodel").value = store.vmodel;
   updatePersonaInfo();
   $("ttsOn").checked = store.tts === "1";
+if ($("voiceFallback")){
+  $("voiceFallback").checked = localStorage.getItem("capri_voice_fallback") === "1";
+  $("voiceFallback").onchange = () => localStorage.setItem("capri_voice_fallback", $("voiceFallback").checked ? "1" : "0");
+}
   $("earOn").checked = store.ear === "1";
   $("fx").value = store.fx;
   $("fxVal").textContent = Number(store.fx).toFixed(1);
