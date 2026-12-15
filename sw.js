@@ -1,4 +1,4 @@
-﻿const CACHE = "capri-v8";
+﻿const CACHE = "capri-v9";
 const ASSETS = [
   "./",
   "./index.html",
