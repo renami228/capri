@@ -5,6 +5,9 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Капри</title>
 <meta name="theme-color" content="#000000">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon-192.png" type="image/png">
 <link rel="apple-touch-icon" href="icon-192.png">
@@ -630,6 +633,8 @@
       <label for="habitsBox">Привычки, по одной на строку</label>
       <textarea id="habitsBox" rows="3" placeholder="вода&#10;зарядка&#10;сон до 1"></textarea>
       <div class="row"><button class="act" id="habitsDone" type="button">Отметить день</button></div>
+      <label>Напоминания</label>
+      <div class="memlist" id="remList"></div>
       <label>Что она о тебе помнит</label>
       <div class="memlist" id="memList"></div>
       <div class="memlist" id="factsList"></div>
@@ -695,10 +700,9 @@ const store = {
   get history(){
     try {
       const key = "capri_hist_" + this.mode;
-      const own = JSON.parse(localStorage.getItem(key) || "[]");
-      if (own.length) return own;
-      if (this.mode === "capri") return JSON.parse(localStorage.getItem("capri_hist") || "[]");
-      return [];
+      const raw = localStorage.getItem(key);
+      if (raw === null && this.mode === "capri") return JSON.parse(localStorage.getItem("capri_hist") || "[]");
+      return JSON.parse(raw || "[]");
     } catch { return []; }
   },
   set history(v){ localStorage.setItem("capri_hist_" + this.mode, JSON.stringify(v.slice(-120))); },
@@ -1015,7 +1019,11 @@ const FACT_RES = [
   [/я люблю\s+([^.,!?]{2,60})/i, (m) => "Любит: " + m[1].trim()],
   [/ненавижу\s+([^.,!?]{2,60})/i, (m) => "Ненавидит: " + m[1].trim()],
   [/у меня есть\s+([^.,!?]{2,60})/i, (m) => "У него есть: " + m[1].trim()],
-  [/мо(?:я|й|его)\s+(собака|кошка|кот|пёс|жена|муж|девушка|парень|мама|папа|брат|сестра)/i, (m) => "Упоминает: " + m[1]]
+  [/мо(?:я|й|его)\s+(собака|кошка|кот|пёс|жена|муж|девушка|парень|мама|папа|брат|сестра)/i, (m) => "Упоминает: " + m[1]],
+  [/я\s+не\s+люблю\s+([^.,!?]{2,60})/i, (m) => "Не любит: " + m[1].trim()],
+  [/мо(?:я|й)\s+любим(?:ая|ый|ое)\s+([^—–\-,.!?]{2,30})[—–\-\s]+([^.,!?]{2,60})/i, (m) => "Любимое " + m[1].trim() + ": " + m[2].trim()],
+  [/я\s+боюсь\s+([^.,!?]{2,50})/i, (m) => "Боится: " + m[1].trim()],
+  [/у меня\s+(?:скоро\s+)?день\s+рождения[^0-9]{0,15}(\d{1,2})[.\/](\d{1,2})/i, (m) => "День рождения: " + m[1] + "." + m[2]]
 ];
 
 function autoFact(text){
@@ -1101,6 +1109,7 @@ function sayProactive(text){
   bubble(text, "her");
   pushNote(text);
   try { if (ntfyCfg().on) ntfySend("Капри", text, "fox_face"); } catch (e) {}
+  try { if (store.mode !== "teto"){ const h = store.history; h.push({role:"assistant", content:text}); store.history = h; } } catch (e) {}
 }
 
 function proactiveTick(){
@@ -1122,32 +1131,54 @@ function proactiveTick(){
 
   // напоминания из её же слов
   try {
-    const rem = JSON.parse(localStorage.getItem("capri_reminders") || "[]");
+    const rem = remindersLoad();
     const due = rem.filter((r) => r.at <= Date.now());
     if (due.length){
       due.forEach((r) => sayProactive("Напоминаю: " + r.text));
-      localStorage.setItem("capri_reminders", JSON.stringify(rem.filter((r) => r.at > Date.now())));
+      remindersSave(rem.filter((r) => r.at > Date.now()));
+      renderReminders();
     }
   } catch (e) {}
 }
 
+function remindersLoad(){ try { return JSON.parse(localStorage.getItem("capri_reminders") || "[]"); } catch (e) { return []; } }
+function remindersSave(list){ try { localStorage.setItem("capri_reminders", JSON.stringify(list.slice(-50))); } catch (e) {} }
+function fmtReminderTime(ts){
+  const d = new Date(ts);
+  return d.getDate() + "." + (d.getMonth() + 1) + " " + String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0");
+}
 function parseReminder(text){
-  const m = String(text).match(/напомни(?:ть)?(?:\s+мне)?\s+в\s+(\d{1,2})[:.](\d{2})\s+(.{2,120})/i);
+  const s = String(text || "").trim();
+  if (/^(?:какие|мои|список|покажи|назови)\s+(?:у меня\s+)?напоминани/i.test(s) || /^напоминания[?!.]*$/i.test(s)){
+    const rem = remindersLoad().sort((a, b) => a.at - b.at);
+    return rem.length ? "Напоминания: " + rem.map((r) => fmtReminderTime(r.at) + " — " + r.text).join("; ") + "." : "Напоминаний нет.";
+  }
+  const m3 = s.match(/^(?:убери|удали|отмени)\s+(?:все\s+|всё\s+)?напоминани[а-яё]*\s*(?:про\s+|о\s+|на\s+)?(.*)$/i);
+  if (m3){
+    const rem = remindersLoad();
+    const q = (m3[1] || "").trim().toLowerCase();
+    const left = q ? rem.filter((r) => !String(r.text).toLowerCase().includes(q)) : [];
+    remindersSave(left);
+    return q ? (left.length === rem.length ? "Не нашла такого напоминания." : "Убрала.") : "Убрала все напоминания.";
+  }
+  const m = s.match(/напомни(?:ть)?(?:\s+мне)?\s+(завтра\s+)?в\s+(\d{1,2})[:.](\d{2})\s+(.{2,120})/i);
   if (m){
     const d = new Date();
-    d.setHours(Number(m[1]), Number(m[2]), 0, 0);
-    if (d.getTime() < Date.now()) d.setDate(d.getDate() + 1);
-    const rem = JSON.parse(localStorage.getItem("capri_reminders") || "[]");
-    rem.push({ at: d.getTime(), text: m[3].trim() });
-    localStorage.setItem("capri_reminders", JSON.stringify(rem.slice(-50)));
-    return "Записала. " + m[1] + ":" + m[2] + " — " + m[3].trim();
+    d.setHours(Number(m[2]), Number(m[3]), 0, 0);
+    if (m[1] || d.getTime() < Date.now()) d.setDate(d.getDate() + 1);
+    const rem = remindersLoad();
+    rem.push({ at: d.getTime(), text: m[4].trim() });
+    remindersSave(rem);
+    return "Записала. " + fmtReminderTime(d.getTime()) + " — " + m[4].trim();
   }
-  const m2 = String(text).match(/напомни(?:ть)?(?:\s+мне)?\s+через\s+(\d{1,3})\s*мин\w*\s+(.{2,120})/i);
+  const m2 = s.match(/напомни(?:ть)?(?:\s+мне)?\s+через\s+(\d{1,3})\s*(мин[а-яё]*|час[а-яё]*|ч\.?)\s+(.{2,120})/i);
   if (m2){
-    const rem = JSON.parse(localStorage.getItem("capri_reminders") || "[]");
-    rem.push({ at: Date.now() + Number(m2[1]) * 60000, text: m2[2].trim() });
-    localStorage.setItem("capri_reminders", JSON.stringify(rem.slice(-50)));
-    return "Через " + m2[1] + " минут. Не проспи.";
+    const n = Number(m2[1]);
+    const hours = /час|\bч/i.test(m2[2]);
+    const rem = remindersLoad();
+    rem.push({ at: Date.now() + n * (hours ? 3600000 : 60000), text: m2[3].trim() });
+    remindersSave(rem);
+    return "Через " + n + " " + (hours ? "ч" : "мин") + ". Не проспи.";
   }
   return null;
 }
@@ -1230,7 +1261,7 @@ function checkDates(){
   if (localStorage.getItem(key)) return;
   if (list.includes(today)){
     localStorage.setItem(key, "1");
-    setTimeout(() => bubble("С днём рождения. Я помню. Не думай, что я забыла.", "her"), 2500);
+    setTimeout(() => sayProactive("С днём рождения. Я помню. Не думай, что я забыла."), 2500);
   }
 }
 
@@ -1256,7 +1287,7 @@ async function checkApps(){
     const stamp = "capri_app_" + new Date().toISOString().slice(0, 13);
     if (localStorage.getItem(stamp)) return;
     localStorage.setItem(stamp, "1");
-    if (Math.random() < 0.6) bubble(rule.lines[Math.floor(Math.random() * rule.lines.length)], "her");
+    if (Math.random() < 0.6) sayProactive(rule.lines[Math.floor(Math.random() * rule.lines.length)]);
   } catch (e) {}
 }
 
@@ -1715,7 +1746,18 @@ chat.addEventListener("touchcancel", () => { touchScrolling = false; }, { passiv
 chat.addEventListener("touchend", () => { setTimeout(() => { touchScrolling = false; }, 400); }, { passive: true });
 chat.addEventListener("wheel", () => { setTimeout(() => { touchScrolling = false; }, 400); }, { passive: true });
 
+let lastDayLabel = "";
 function bubble(text, kind, opts){
+  if (kind !== "sys"){
+    const ds = new Date().toDateString();
+    if (ds !== lastDayLabel){
+      lastDayLabel = ds;
+      const dl = document.createElement("div");
+      dl.className = "day";
+      dl.textContent = (ds === new Date().toDateString()) ? "сегодня" : ds;
+      chat.appendChild(dl);
+    }
+  }
   const d = document.createElement("div");
   d.className = "msg " + kind;
   const span = document.createElement("span");
@@ -2349,7 +2391,7 @@ async function send(raw){
       } catch (e) {}
     }
     if (!rawAnswer) rawAnswer = "Я тут. Зависла на секунду — повтори?";
-    const withSelfie = /#selfie\b/i.test(rawAnswer);
+    const withSelfie = /#selfie\b/i.test(String(raw || ""));
     let answer = rawAnswer.replace(/#selfie\b/gi, "").replace(/\s{2,}/g, " ").trim() || "Вот. Не засматривайся.";
     try { answer = await runDeskActions(answer); } catch (e) {}
     if (store.mode === "group"){
@@ -2698,8 +2740,15 @@ function memoryCommand(text){
     return "Запомнила.";
   }
   if (/^\/?(забудь всё|очисти память)$/.test(low)){ store.memory = []; return "Память очищена."; }
-  if (/^\/?(что ты помнишь|память)$/.test(low))
-    return store.memory.length ? "Помню: " + store.memory.join("; ") + "." : "Пока пусто.";
+  if (/^\/?(что ты помнишь|что ты обо мне знаешь|память)$/.test(low)){
+    const parts = [];
+    const prof = String(localStorage.getItem("capri_profile") || "").trim();
+    if (prof) parts.push("профиль: " + prof);
+    const facts = factsLoad().slice(-10);
+    if (facts.length) parts.push(facts.join("; "));
+    if (store.memory.length) parts.push(store.memory.join("; "));
+    return parts.length ? "Помню: " + parts.join(". ") + "." : "Пока пусто.";
+  }
   return null;
 }
 
@@ -2711,7 +2760,7 @@ $("text").addEventListener("keydown", e => {
 // ---------- настройки ----------
 const dlg = $("settings");
 function openSettings(){
-  try { activateTab("voice"); } catch (e) {}
+  try { activateTab(store.key ? (localStorage.getItem("capri_last_tab") || "voice") : "keys"); } catch (e) {}
   try { fillVoiceList(); } catch (e) {}
   $("key").value = store.key;
   $("model").value = ["deepseek-flash", "deepseek-v4-pro"].includes(store.model) ? store.model : "deepseek-flash";
@@ -2752,8 +2801,7 @@ $("soundToggle").onclick = () => {
   store.tts = store.tts === "1" ? "0" : "1";
   refreshSoundBtn();
   if (store.tts === "0"){
-    try { if (synth) synth.cancel(); } catch (e) {}
-    try { if (currentSrc) { currentSrc.pause(); currentSrc = null; } } catch (e) {}
+    try { stopSpeaking(); } catch (e) {}
   }
   toast(store.tts === "1" ? "Звук включён" : "Звук выключен");
   if (store.tts === "1" && $("ttsOn")) $("ttsOn").checked = true;
@@ -2763,10 +2811,9 @@ refreshSoundBtn();
 function activateTab(name){
   document.querySelectorAll(".tab").forEach((t) => t.classList.toggle("active", t.dataset.tab === name));
   document.querySelectorAll(".pane").forEach((p) => p.classList.toggle("active", p.id === "pane-" + name));
-  if (name === "mem") renderMemList();
+  try { localStorage.setItem("capri_last_tab", name); } catch (e) {}
+  if (name === "mem"){ renderMemList(); renderReminders(); }
   if (name === "live") activity.refresh();
-  const saveBtn = document.getElementById("save");
-  if (saveBtn) saveBtn.hidden = name !== "voice";
   if (name === "about") renderStats();
 }
 document.querySelectorAll(".tab").forEach((t) => { t.onclick = () => activateTab(t.dataset.tab); });
@@ -2790,6 +2837,36 @@ function renderMemList(){
       store.memory = mem2;
       renderMemList();
       toast("Убрала из памяти");
+    };
+    row.appendChild(span);
+    row.appendChild(del);
+    box.appendChild(row);
+  });
+}
+
+function renderReminders(){
+  const box = $("remList");
+  if (!box) return;
+  let rem = [];
+  try { rem = remindersLoad(); } catch (e) {}
+  rem.sort((a, b) => a.at - b.at);
+  box.innerHTML = "";
+  if (!rem.length){
+    box.innerHTML = '<div class="hint">Пока нет. Скажи ей: «напомни в 18:00 выпить воды».</div>';
+    return;
+  }
+  rem.forEach((r) => {
+    const row = document.createElement("div");
+    row.className = "memitem";
+    const span = document.createElement("span");
+    span.textContent = fmtReminderTime(r.at) + " — " + r.text;
+    const del = document.createElement("button");
+    del.textContent = "✕";
+    del.title = "Убрать";
+    del.onclick = () => {
+      const left = remindersLoad().filter((x) => !(x.at === r.at && x.text === r.text));
+      remindersSave(left);
+      renderReminders();
     };
     row.appendChild(span);
     row.appendChild(del);
@@ -2836,7 +2913,7 @@ function setAdult(v){
   if (hint) hint.textContent = v === "1"
     ? "18+ включено: Капри ругается как хочет, без ограничений."
     : "18+ выключено: матов в её речи не будет.";
-  try { toast(v === "1" ? "Включил 18+" : "Выключил 18+, матов не будет"); } catch (e) {}
+  try { toast(v === "1" ? "18+ включено" : "18+ выключено — матов не будет"); } catch (e) {}
   try { loadPersona().then(updatePersonaInfo); } catch (e) {}
 }
 
@@ -2859,7 +2936,7 @@ $("weekRecap").onclick = () => {
   let hist = {};
   try { hist = JSON.parse(localStorage.getItem("capri_moodhist") || "{}"); } catch (e) {}
   const days = Object.keys(hist).sort().slice(-7);
-  const names = {1:"злость",2:"усталость",3:"обычное",4:"радость",5:"любовь"};
+  const names = MOOD_NAME;
   const moodLine = days.map((d) => {
     const pairs = Object.entries(hist[d]).sort((a, b) => b[1] - a[1]);
     const top = pairs.length ? pairs[0][0] : "3";
@@ -2928,6 +3005,7 @@ function modeLabel(){
 
 function renderHistory(){
   chat.innerHTML = "";
+  lastDayLabel = "";
   const saved = store.history;
   if (saved.length){
     saved.forEach((m) => {
@@ -2956,6 +3034,7 @@ function switchMode(m){
   if (title) title.textContent = m === "teto" ? "// ТЕТО :: ЛИНИЯ" : (m === "group" ? "// CAPRI + ТЕТО" : "// CAPRI :: ЛИНИЯ");
   document.querySelectorAll("#modeButtons button").forEach((b) => b.classList.toggle("on", b.dataset.mode === m));
   renderHistory();
+  try { if (m !== "teto") mood.render(); } catch (e) {}
   const dlg = document.getElementById("settings");
   if (dlg && dlg.open) { try { dlg.close(); } catch (e) {} }
 }
@@ -3174,8 +3253,58 @@ $("memoNow").onclick = async () => {
   btn.textContent = "Запомнить важное";
   bubble(n ? ("Запомнила важное: " + store.memory.slice(-n).join("; ") + ".") : "Ничего нового, что стоит держать в голове.", "her");
 };
-$("clearHist").onclick = () => { store.history = []; chat.innerHTML = ""; bubble("История очищена.", "sys"); };
-$("clearMem").onclick = () => { store.memory = []; bubble("Забыла всё, что знала о тебе.", "sys"); };
+$("clearHist").onclick = () => {
+  store.history = [];
+  try { localStorage.removeItem("capri_hist"); } catch (e) {}
+  chat.innerHTML = "";
+  lastDayLabel = "";
+  bubble("История очищена.", "sys");
+};
+$("clearMem").onclick = () => {
+  store.memory = [];
+  try {
+    ["capri_facts","capri_profile","capri_keys","capri_diary","capri_habits","capri_dates","capri_reminders","capri_moodhist"].forEach((k) => localStorage.removeItem(k));
+  } catch (e) {}
+  if ($("keyMem")) $("keyMem").value = "";
+  if ($("profileBox")) $("profileBox").value = "";
+  if ($("diaryToday")) $("diaryToday").value = "";
+  try { renderFacts(); renderMemList(); renderReminders(); } catch (e) {}
+  bubble("Забыла всё, что знала о тебе.", "sys");
+};
+
+// ---------- приветствие после долгого отсутствия ----------
+function maybeWelcomeBack(){
+  try {
+    if (store.mode !== "capri") return;
+    const now = Date.now();
+    const prev = Number(localStorage.getItem("capri_last_seen") || 0);
+    if (!prev) return;
+    const gap = (now - prev) / 3600000;
+    if (gap < 6) return;
+    const stamp = "capri_welcome_" + new Date().toDateString();
+    if (localStorage.getItem(stamp)) return;
+    localStorage.setItem(stamp, "1");
+    const h = new Date().getHours();
+    let line;
+    if (h >= 5 && h < 12) line = "О, пришёл. Доброе утро.";
+    else if (h >= 12 && h < 18) line = "Явился. Добрый день.";
+    else if (h >= 18 && h < 23) line = "Ты вернулся. Добрый вечер.";
+    else line = "Не спится? Я тут.";
+    setTimeout(() => { if (!busy) sayProactive(line); }, 1800);
+  } catch (e) {}
+}
+document.addEventListener("visibilitychange", () => {
+  try {
+    if (document.visibilityState === "hidden"){
+      localStorage.setItem("capri_last_seen", String(Date.now()));
+    } else {
+      maybeWelcomeBack();
+      localStorage.setItem("capri_last_seen", String(Date.now()));
+      proactiveTick();
+    }
+  } catch (e) {}
+});
+window.addEventListener("pagehide", () => { try { localStorage.setItem("capri_last_seen", String(Date.now())); } catch (e) {} });
 
 // ---------- запуск ----------
 (function init(){
@@ -3195,6 +3324,8 @@ $("clearMem").onclick = () => { store.memory = []; bubble("Забыла всё, 
   loadTeto();
   if (store.ear === "1" && window.capriEar) setTimeout(startEar, 1500);
   renderHistory();
+  maybeWelcomeBack();
+  try { localStorage.setItem("capri_last_seen", String(Date.now())); } catch (e) {}
   if (!store.key){
     setStatus("нужен ключ");
     setTimeout(openSettings, 600);

@@ -1,4 +1,4 @@
-﻿const CACHE = "capri-v9";
+﻿const CACHE = "capri-v10";
 const ASSETS = [
   "./",
   "./index.html",
@@ -34,7 +34,7 @@ self.addEventListener("fetch", (e) => {
   if (e.request.method !== "GET") return;
   if (url.origin !== location.origin) return;
 
-  if (url.pathname.endsWith("/persona.md")) {
+  if (url.pathname.endsWith("/persona.md") || url.pathname.endsWith("/persona18.md")) {
     e.respondWith(fetch(e.request, { cache: "no-store" }));
     return;
   }
