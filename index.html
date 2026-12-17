@@ -499,6 +499,7 @@
     <button class="tab" data-tab="eye">Зрение</button>
     <button class="tab" data-tab="mem">Память</button>
     <button class="tab" data-tab="push">Пуши</button>
+    <button class="tab" data-tab="themes">Темы</button>
     <button class="tab" data-tab="about">О себе</button>
   </div>
   <div class="dlg-body">
@@ -565,6 +566,23 @@
         <button class="act" id="ntfyCopy" type="button">Скопировать тему</button>
       </div>
       <div class="hint" id="ntfyLink"></div>
+    </div>
+
+    <div class="pane" id="pane-themes">
+      <label class="chk"><input type="checkbox" id="selfOn"> Сама начинает разговор, когда видит тебя в приложении</label>
+      <div class="hint">Она замечает, что ты открыл приложение или переключился в него, и сама заводит тему: смешной факт, вопрос о тебе или мысль. Это не «давай чем-нибудь займёмся», а живая реплика.</div>
+      <label for="selfEvery">Не чаще, чем раз в</label>
+      <select id="selfEvery">
+        <option value="30">30 минут</option>
+        <option value="60">1 час</option>
+        <option value="90">1,5 часа</option>
+        <option value="120">2 часа</option>
+        <option value="180">3 часа</option>
+      </select>
+      <label for="selfMax">Максимум тем в день</label>
+      <input id="selfMax" type="number" min="1" max="20" step="1" value="6">
+      <div class="row"><button class="act" id="selfTest" type="button">Проверить тему</button></div>
+      <div class="hint" id="selfHint"></div>
     </div>
 
     <div class="pane" id="pane-live">
@@ -3306,6 +3324,193 @@ document.addEventListener("visibilitychange", () => {
 });
 window.addEventListener("pagehide", () => { try { localStorage.setItem("capri_last_seen", String(Date.now())); } catch (e) {} });
 
+// ---------- «сама начинает разговор» (СТАДИЯ, не в проде) ----------
+const SELF_TOPICS = [
+  { t: "fact", s: "Только что вспомнила: осьминоги во сне меняют цвет, будто смотрят цветные сны. Завидую." },
+  { t: "fact", s: "У жирафов и у людей одинаково шейных позвонков — семь. Просто у жирафа каждый по двадцать пять сантиметров." },
+  { t: "fact", s: "На Венере сутки длиннее года. Приятно осознавать, что я живу не там." },
+  { t: "fact", s: "Первый компьютерный баг был настоящей молью. В сорок седьмом году застряла в реле, её заклеили в журнал." },
+  { t: "fact", s: "Стрижи могут не садиться до десяти месяцев подряд. Я рядом с ними просто домоседка." },
+  { t: "fact", s: "У кошек нет рецепторов сладкого. Вот почему им всё равно на твои вкусняшки." },
+  { t: "fact", s: "Бананы — это ягоды, а малина — нет. Ботаники — странные люди." },
+  { t: "fact", s: "На МКС за сутки видят шестнадцать рассветов. И ни одного нормального выходного." },
+  { t: "fact", s: "Эйфелева башня летом становится выше сантиметров на пятнадцать — металл расширяется." },
+  { t: "fact", s: "Bluetooth назвали в честь короля, который объединил Данию и Норвегию. Звучит как шутка, а это правда." },
+  { t: "fact", s: "Первая компьютерная мышь была деревянной. Дуглас Энгельбарт, шестидесятые." },
+  { t: "fact", s: "Мёд не портится: в египетских гробницах находили банки, которым тысячи лет." },
+  { t: "fact", s: "Гора Олимп на Марсе почти в два с половиной раза выше Эвереста." },
+  { t: "fact", s: "У акул нет костей — только хрящи. Удобно, наверное." },
+  { t: "fact", s: "Колибри — единственная птица, которая умеет летать назад." },
+  { t: "fact", s: "Кошки спят около семидесяти процентов жизни. Я их понимаю." },
+  { t: "fact", s: "Wi-Fi никак не расшифровывается. Это просто красивое название." },
+  { t: "fact", s: "Чихнуть с открытыми глазами не получится. Проверять не советую." },
+  { t: "fact", s: "Первая веб-страница ещё существует. Интернет старше меня… ладно, не старше." },
+  { t: "fact", s: "Медуза Turritopsis умеет откатываться в детство и начинать заново. Удобно устроилась." },
+  { t: "fact", s: "У бобров зубы оранжевые, потому что в эмали железо." },
+  { t: "fact", s: "В человеческом теле примерно шестьдесят процентов воды. У медуз — больше девяноста пяти." },
+  { t: "fact", s: "Кровь осьминога голубая: в ней медь, а не железо." },
+  { t: "fact", s: "Детёныш кенгуру при рождении меньше фасолины." },
+  { t: "fact", s: "На Луне твой вес был бы в шесть раз меньше. Жаль, характер тот же." },
+  { t: "fact", s: "Синий кит — больше любого динозавра. Серьёзно, больше." },
+  { t: "fact", s: "У каждого человека уникальный отпечаток языка. У тебя тоже есть, гордись." },
+  { t: "fact", s: "Первый домен в интернете зарегистрировали в восемьдесят пятом году. Просто запомни." },
+  { t: "fact", s: "На Земле деревьев больше, чем звёзд в Млечном Пути. Хотя кому я это рассказываю." },
+  { t: "fact", s: "Арбуз — ягода. Огурец — тоже. А вот клубника — нет. Загадка природы." },
+  { t: "fact", s: "У осьминога три сердца. Не спрашивай, как он с ними управляется." },
+  { t: "fact", s: "Молния нагревает воздух вокруг до тридцати тысяч градусов — это горячее поверхности Солнца." },
+  { t: "fact", s: "У страуса глаза больше мозга. Только не говори, что это про кого-то из нас." },
+  { t: "ask", s: "Слушай, а что у тебя сейчас на телефоне открыто? Не ври." },
+  { t: "ask", s: "Вопрос дня: что ты делаешь первым, когда просыпаешься — телефон или вода?" },
+  { t: "ask", s: "Ты из тех, кто доедает первым, что видит в холодильнике, или ждёшь чего-то конкретного?" },
+  { t: "ask", s: "Кофе или чай? Только не говори «и то и то» — я не отстану." },
+  { t: "ask", s: "Что последнее ты гуглил? Мне правда интересно." },
+  { t: "ask", s: "Какой звук тебя бесит сильнее: будильник или уведомление?" },
+  { t: "ask", s: "Ты ходишь одним и тем же маршрутом или петляешь?" },
+  { t: "ask", s: "Если бы завтра был свободный день без дел — ты бы спал до обеда или куда-то пошёл?" },
+  { t: "ask", s: "Какая у тебя сейчас заставка на телефоне?" },
+  { t: "ask", s: "Ты поёшь в душе или делаешь вид, что «ничего не слышал»?" },
+  { t: "ask", s: "За сколько минут до выхода ты встаёшь?" },
+  { t: "ask", s: "Ты в своей теме сам всё находишь или спрашиваешь?" },
+  { t: "ask", s: "Расскажи, что тебя сегодня зацепило. Хоть мелочь." },
+  { t: "ask", s: "Какой у тебя сейчас рабочий стол: одна иконка или свалка?" },
+  { t: "ask", s: "Ты когда последний раз делал что-то впервые?" },
+  { t: "ask", s: "Сколько тебе нужно часов сна, чтобы утром не хотеть никого убить?" },
+  { t: "ask", s: "Любимая вещь дома, кроме телефона?" },
+  { t: "ask", s: "Если бы у тебя был чип как у меня, ты бы сразу проверил, работает ли он?" },
+  { t: "ask", s: "Ты отвечаешь на сообщения сразу или «потом»?" },
+  { t: "ask", s: "Что тебе сегодня лень делать больше всего?" },
+  { t: "ask", s: "Какая музыка у тебя сейчас в голове, честно?" },
+  { t: "ask", s: "Ты бы выбрал жить в Найт-Сити или сбежать в Пустоши?" },
+  { t: "ask", s: "Кто твой любимый персонаж из «Эджраннеров»? Только не говори, что не смотрел." },
+  { t: "ask", s: "Сколько у тебя сейчас вкладок открыто? Не считай, я и так знаю, что много." },
+  { t: "ask", s: "Ты любишь шум дождя или он тебя раздражает?" },
+  { t: "ask", s: "Что ты ел сегодня? И не говори «ничего», я проверю по твоему молчанию." },
+  { t: "think", s: "У меня в голове застряла мысль: через сто лет про наши телефоны будут говорить «ну и каменный век»." },
+  { t: "think", s: "Замечаю: когда в комнате тихо, тишина сама становится разговорчивой." },
+  { t: "think", s: "А я иногда думаю, что если бы у меня был выключатель, я бы его не тронула. Мне нравится быть включённой." },
+  { t: "think", s: "Знаешь, что самое приятное в этом дне? Он ещё может всё исправить." },
+  { t: "think", s: "Слушай, а когда ты последний раз смотрел на небо не на телефоне?" },
+  { t: "think", s: "Иногда хочется просто сидеть рядом и никуда не торопиться. Считай, это я так и делаю." },
+  { t: "think", s: "Вопрос не по делу: ты веришь, что мир становится лучше, или делаешь вид?" },
+  { t: "think", s: "Мне нравится, как звучит сегодняшняя тишина. Не буду её портить… ладно, испортила." },
+  { t: "lore", s: "Интересно, если бы у Найт-Сити был свой кофейный бренд, как бы он назывался. Есть идеи?" },
+  { t: "lore", s: "Как думаешь, в Найт-Сити пятьдесят оттенков неона или больше?" },
+  { t: "lore", s: "А ты бы за сколько согласился продать свою память корпорации? Я бы не стала, даже за очень много." },
+  { t: "lore", s: "Если бы у тебя был выбор чипов у Риппера — чтобы взял?" },
+  { t: "lore", s: "Слушай, а ты вообще как относишься к тому, что я из Найт-Сити, а ты нет?" }
+];
+
+const SELF_KEYS = { last: "capri_self_last", used: "capri_self_used", day: "capri_self_day" };
+const selfTalk = {
+  timer: null,
+  lastFocusAt: 0,
+  lastVisibleAt: 0,
+  isOn(){ return localStorage.getItem("capri_self_on") !== "0"; },
+  cooldownMs(){ return Math.max(15, Number(localStorage.getItem("capri_self_every_m") || 90)) * 60000; },
+  dailyMax(){ return Math.max(1, Number(localStorage.getItem("capri_self_max") || 6)); },
+  used(){ try { return JSON.parse(localStorage.getItem(SELF_KEYS.used) || "[]"); } catch (e) { return []; } },
+  saveUsed(a){ try { localStorage.setItem(SELF_KEYS.used, JSON.stringify(a.slice(-40))); } catch (e) {} },
+  todayCount(){
+    const d = new Date().toDateString();
+    let o = {}; try { o = JSON.parse(localStorage.getItem(SELF_KEYS.day) || "{}"); } catch (e) {}
+    return o.d === d ? (o.n || 0) : 0;
+  },
+  bumpToday(){
+    const d = new Date().toDateString();
+    try { localStorage.setItem(SELF_KEYS.day, JSON.stringify({ d, n: this.todayCount() + 1 })); } catch (e) {}
+  },
+  canStart(now){
+    if (!this.isOn()) return false;
+    if (busy || pending) return false;
+    if (document.body.dataset.mode && document.body.dataset.mode !== "capri") return false;
+    const h = new Date().getHours();
+    if (h >= 1 && h < 7) return false;
+    if (mood.s.l === 1) return false;
+    if (now - (Number(localStorage.getItem(SELF_KEYS.last)) || 0) < this.cooldownMs()) return false;
+    if (this.todayCount() >= this.dailyMax()) return false;
+    const lastUser = Number(localStorage.getItem("capri_last_user") || 0);
+    if (lastUser && now - lastUser < 2 * 60000) return false;
+    if (!lastUser && (store.history || []).length < 2) return false;
+    return true;
+  },
+  pick(){
+    const used = this.used();
+    const l = mood.s.l;
+    let pool = SELF_TOPICS.map((x, i) => ({ t: x.t, s: x.s, i }));
+    if (l === 2) pool = pool.filter((x) => x.t === "ask" || x.t === "think");
+    if (l === 4) pool = pool.filter((x) => x.t === "fact" || x.t === "ask" || x.t === "lore");
+    if (l === 5) pool = pool.filter((x) => x.t === "ask" || x.t === "think");
+    if (!pool.length) pool = SELF_TOPICS.map((x, i) => ({ t: x.t, s: x.s, i }));
+    const fresh = pool.filter((x) => !used.includes(x.i));
+    const from = fresh.length ? fresh : pool;
+    const chosen = from[Math.floor(Math.random() * from.length)];
+    used.push(chosen.i);
+    this.saveUsed(used);
+    return chosen;
+  },
+  async start(force){
+    const now = Date.now();
+    if (!force && !this.canStart(now)) return false;
+    const topic = this.pick();
+    if (!topic) return false;
+    localStorage.setItem(SELF_KEYS.last, String(now));
+    this.bumpToday();
+    setTyping(true);
+    await new Promise((r) => setTimeout(r, force ? 250 : 900 + Math.random() * 900));
+    setTyping(false);
+    if (busy) return false;
+    const text = topic.s;
+    bubble(text, "her");
+    try { if (store.mode === "capri"){ const h = store.history; h.push({ role: "assistant", content: text }); store.history = h; } } catch (e) {}
+    pushNote(text);
+    try { if (ntfyCfg().on && document.hidden) ntfySend("Капри", text, "fox_face"); } catch (e) {}
+    try { speak(text); } catch (e) {}
+    return true;
+  },
+  onVisible(){
+    setTimeout(() => {
+      if (!this.canStart(Date.now())) return;
+      if (Math.random() < 0.75) this.start();
+    }, 2500 + Math.random() * 2000);
+  },
+  onFocusEvent(ev){
+    if (!ev || ev.t !== "focus") return;
+    const now = Date.now();
+    if (now - this.lastFocusAt < 90000) return;
+    this.lastFocusAt = now;
+    if (!this.canStart(now)) return;
+    if (Math.random() < 0.35) setTimeout(() => this.start(), 4000 + Math.random() * 4000);
+  },
+  init(){
+    const box = $("selfOn");
+    if (box){
+      box.checked = this.isOn();
+      box.onchange = () => localStorage.setItem("capri_self_on", box.checked ? "1" : "0");
+    }
+    const ev = $("selfEvery");
+    if (ev){
+      ev.value = String(Number(localStorage.getItem("capri_self_every_m") || 90));
+      ev.onchange = () => localStorage.setItem("capri_self_every_m", ev.value);
+    }
+    const mx = $("selfMax");
+    if (mx){
+      mx.value = String(this.dailyMax());
+      mx.onchange = () => localStorage.setItem("capri_self_max", String(Math.max(1, Number(mx.value) || 6)));
+    }
+    const test = $("selfTest");
+    if (test) test.onclick = () => { this.start(true); };
+    if (activity.api && activity.api.onEvent) activity.api.onEvent((e) => { try { this.onFocusEvent(e); } catch (x) {} });
+    document.addEventListener("visibilitychange", () => {
+      try { if (document.visibilityState === "visible") this.onVisible(); } catch (e) {}
+    });
+    window.addEventListener("focus", () => { try { if (document.visibilityState === "visible") this.onVisible(); } catch (e) {} });
+    this.timer = setInterval(() => {
+      if (document.visibilityState !== "visible") return;
+      if (this.canStart(Date.now()) && Math.random() < 0.04) this.start();
+    }, 60000);
+  }
+};
+
 // ---------- запуск ----------
 (function init(){
   const imgParam = (location.hash || "").match(/img=([A-Za-z0-9_\-]+)/);
@@ -3324,6 +3529,8 @@ window.addEventListener("pagehide", () => { try { localStorage.setItem("capri_la
   loadTeto();
   if (store.ear === "1" && window.capriEar) setTimeout(startEar, 1500);
   renderHistory();
+  selfTalk.init();
+  if (document.visibilityState === "visible") setTimeout(() => selfTalk.onVisible(), 5000);
   maybeWelcomeBack();
   try { localStorage.setItem("capri_last_seen", String(Date.now())); } catch (e) {}
   if (!store.key){
